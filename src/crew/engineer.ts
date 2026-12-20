@@ -1,4 +1,5 @@
 import { execFile as nodeExecFile } from "node:child_process";
+import { resolve } from "node:path";
 import type { CommandResult } from "../runners/adapter.ts";
 
 export type TirionExecutor = (command: string, args: string[], options: { cwd: string; timeout: number; shell: false }) => Promise<CommandResult>;
@@ -49,7 +50,8 @@ export class Engineer {
       input.retryFeedback ? `Retry #1 failure feedback (address exactly): ${input.retryFeedback}` : "",
       "Do not run commands outside the supplied worktree. Do not change frozen or unlisted files.",
     ].filter(Boolean).join("\n");
-    const result = await this.execute(this.command, ["-C", input.worktreeDir, "-p", prompt, "--access", input.access ?? "workspace", "--format", "result-json", "--ephemeral"], { cwd: input.worktreeDir, timeout: input.timeoutMs ?? 120_000, shell: false });
+    const absoluteWorktree = resolve(input.worktreeDir);
+    const result = await this.execute(this.command, ["-C", absoluteWorktree, "-p", prompt, "--access", input.access ?? "workspace", "--format", "result-json", "--ephemeral"], { cwd: absoluteWorktree, timeout: input.timeoutMs ?? 120_000, shell: false });
     return { stdout: result.stdout, stderr: result.stderr, exitCode: 0 };
   }
 }
