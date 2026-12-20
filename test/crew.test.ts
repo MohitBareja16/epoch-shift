@@ -1,0 +1,179 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Analyst, hypothesisFingerprint, OmegaReceiptMemory, parseHypothesis, type ReceiptMemory } from "../src/crew/analyst.ts";
+import { Engineer } from "../src/crew/engineer.ts";
+import { MorningEditor, parseMorningBrief, validateMorningBrief } from "../src/crew/morning-editor.ts";
+import { DurableWorkflow, type WorkflowServices } from "../src/crew/workflow.ts";
+import { loadCheckpoint, saveCheckpoint } from "../src/checkpoint.ts";
+import type { ExperimentHypothesis, GateResult, RunHandle, RunReceipt, ShiftCheckpoint } from "../src/types.ts";
+import type { VerificationResult } from "../src/gates/verifier.ts";
+
+class MemoryFixture implements ReceiptMemory {
+  readonly entries: string[] = [];
+  async recall(): Promise<string[]> { return [...this.entries]; }
+  async remember(summary: string): Promise<void> { this.entries.push(summary); }
+}
+
+const hypothesis: ExperimentHypothesis = {
+  id: "hyp-1", title: "Tune regularization", category: "regularization", rationale: "Prior run overfit.",
+  expectedDirection: "increase", plannedChange: "Increase regularization by one fixed step.", targetFiles: ["target/train.py"],
+  fingerprint: hypothesisFingerprint("regularization", "Increase regularization by one fixed step."),
+};
+
+const passedVerification: VerificationResult = {
+  passed: true, errors: [], outcome: "READY_FOR_REVIEW", metrics: {
+    schemaVersion: 1, runId: "run-1", splitHash: "split", seed: 42, metricName: "harrell_c_index", cvScore: 0.8,
+    trainScore: 0.9, foldScores: [0.7, 0.8], durationSeconds: 1, modelFamily: "fixture", featureCount: 2,
+  }, delta: 0.1, overfitGap: 0.1,
+};
+
+function runnerFixture(counts: { submit: number; reattach: number }) {
+  const handle: RunHandle = { runner: "local", runId: "run-1", submittedAt: new Date().toISOString(), artifactDir: "/tmp/out", pid: 321 };
+  return {
+    kind: "local" as const,
+    async submit(): Promise<RunHandle> { counts.submit += 1; return handle; },
+    async poll() { return { state: "completed" as const, checkedAt: new Date().toISOString() }; },
+    async reattach() { counts.reattach += 1; return { state: "completed" as const, checkedAt: new Date().toISOString() }; },
+    async fetchArtifacts() { return { metricsPath: "/tmp/out/metrics.json", logPath: "/tmp/out/train.log" }; },
+    async cancel() {},
+  };
+}
+
+function makeServices(counts: { propose: number; edit: number; commit: number; changed: number; verify: number; pr: number; sonar: number; receipt: number; submit: number; reattach: number }, verify: () => VerificationResult = () => passedVerification, gate: () => GateResult = () => ({ status: "OK", commitSha: "commit-1", checkedAt: new Date().toISOString() })): WorkflowServices {
+  return {
+    async propose() { counts.propose += 1; return hypothesis; },
+    async edit() { counts.edit += 1; },
+    async commit() { counts.commit += 1; return `commit-${counts.commit}`; },
+    async changedFiles() { counts.changed += 1; return ["target/train.py"]; },
+    async verify() { counts.verify += 1; return verify(); },
+    runner: runnerFixture(counts),
+    async createPullRequest() { counts.pr += 1; return "https://example.invalid/pr/1"; },
+    async checkSonar() { counts.sonar += 1; return gate(); },
+    async writeReceipt() { counts.receipt += 1; },
+    async sleep() {},
+  };
+}
+
+function counters() {
+  return { propose: 0, edit: 0, commit: 0, changed: 0, verify: 0, pr: 0, sonar: 0, receipt: 0, submit: 0, reattach: 0 };
+}
+
+function workflowInput(directory: string, services: WorkflowServices) {
+  return {
+    shiftId: "shift-test", runId: "run-1", baseSha: "base-0", worktreeDir: join(directory, "worktree"), artifactDir: join(directory, "artifacts"),
+    branch: "exp/run-1", startedAt: new Date().toISOString(), baselineScore: 0.7, bestScore: 0.7, receipts: [], services,
+    runsDir: join(directory, "runs"), allowedEditPaths: ["target/train.py"], frozenPaths: ["target/evaluate.py"], seed: 42,
+  };
+}
+
+test("analyst validates one offline hypothesis and deduplicates fingerprints", async () => {
+  const memory = new MemoryFixture();
+  const analyst = new Analyst(memory);
+  const proposal = await analyst.propose({ model: "unused", allowedEditPaths: ["target/train.py"], receipts: [], seenFingerprints: [], offline: true });
+  assert.equal(proposal.fingerprint, hypothesisFingerprint(proposal.category, proposal.plannedChange));
+  const fenced = parseHypothesis(["```json", JSON.stringify(proposal), "```"].join("\n"), ["target/train.py"]);
+  assert.equal(fenced.fingerprint, proposal.fingerprint);
+  await assert.rejects(analyst.propose({ model: "unused", allowedEditPaths: ["target/train.py"], receipts: [], seenFingerprints: [proposal.fingerprint], offline: true }), /duplicate/);
+});
+
+test("Omega file memory stores and recalls receipt summaries offline", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "epochshift-memory-"));
+  try {
+    const memory = new OmegaReceiptMemory(join(directory, "memory.json"));
+    await memory.remember("prior run had an overfit gap");
+    assert.deepEqual(await memory.recall(), ["prior run had an overfit gap"]);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test("engineer sends bounded shell-free Tirion prompt with retry feedback", async () => {
+  let command = "";
+  let args: string[] = [];
+  const engineer = new Engineer(async (receivedCommand, receivedArgs, options) => {
+    command = receivedCommand;
+    args = receivedArgs;
+    assert.equal(options.shell, false);
+    assert.equal(options.timeout, 5000);
+    return { stdout: "{}", stderr: "" };
+  });
+  await engineer.edit({ worktreeDir: "/tmp/worktree", hypothesis, allowedEditPaths: ["target/train.py"], frozenPaths: ["target/evaluate.py"], retryFeedback: "Fix the split hash mismatch", timeoutMs: 5000 });
+  assert.equal(command, "tirion");
+  assert.ok(args.includes("--access") && args.includes("workspace"));
+  assert.ok(args[args.indexOf("-p") + 1].includes("Fix the split hash mismatch"));
+});
+
+test("morning editor offline response cannot add numeric values", async () => {
+  const editor = new MorningEditor();
+  const brief = await editor.write({ model: "unused", stats: { passedRuns: 4 }, offline: true });
+  assert.equal(brief.nextNightQueue.length, 2);
+  assert.deepEqual(validateMorningBrief({ narrative: "Review run-003 and Day-99; PR #4 uses v2.", nextNightQueue: ["Check hyp-003"] }), { narrative: "Review run-003 and Day-99; PR #4 uses v2.", nextNightQueue: ["Check hyp-003"] });
+  assert.throws(() => validateMorningBrief({ narrative: "Score was 0.92", nextNightQueue: [] }), /metric-like/);
+  assert.throws(() => validateMorningBrief({ narrative: "Gain was 12%", nextNightQueue: [] }), /metric-like/);
+  const fenced = ["```json", JSON.stringify({ narrative: "Review run-003.", nextNightQueue: [] }), "```"].join("\n");
+  assert.equal(parseMorningBrief(fenced).narrative, "Review run-003.");
+});
+
+test("workflow checkpoints every step and writes a verified receipt", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "epochshift-workflow-"));
+  try {
+    const count = counters();
+    const services = makeServices(count);
+    const result = await new DurableWorkflow(services).run(workflowInput(directory, services));
+    assert.equal(result.receipt?.outcome, "READY_FOR_REVIEW");
+    assert.deepEqual(result.checkpoint.completedRunIds, ["run-1"]);
+    assert.equal(count.submit, 1);
+    assert.equal(count.edit, 1);
+    assert.equal(count.receipt, 1);
+    assert.deepEqual(await loadCheckpoint("shift-test", join(directory, "runs")), result.checkpoint);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test("workflow resume reattaches RUNNING handle without repeating Tirion or submit", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "epochshift-resume-"));
+  try {
+    const count = counters();
+    const services = makeServices(count);
+    const activeCheckpoint: ShiftCheckpoint = {
+      schemaVersion: 1, shiftId: "shift-test", startedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), baseline: null,
+      bestScore: 0.7, bestRunId: null, completedRunIds: [], seenHypothesisFingerprints: [hypothesis.fingerprint],
+      activeRun: { runId: "run-1", attempt: 0, step: "RUNNING", branch: "exp/run-1", worktreeDir: join(directory, "worktree"), commitSha: "commit-1", hypothesis, runnerHandle: { runner: "local", runId: "run-1", submittedAt: new Date().toISOString(), artifactDir: join(directory, "artifacts"), pid: 321 }, draftPrUrl: null, lastFailureFeedback: null },
+    };
+    await saveCheckpoint("shift-test", activeCheckpoint, join(directory, "runs"));
+    const result = await new DurableWorkflow(services).run(workflowInput(directory, services));
+    assert.equal(result.receipt?.outcome, "READY_FOR_REVIEW");
+    assert.equal(count.submit, 0);
+    assert.equal(count.reattach, 1);
+    assert.equal(count.edit, 0);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test("workflow records DISCARDED_NO_GAIN without retrying", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "epochshift-no-gain-"));
+  try {
+    const count = counters();
+    const discarded: VerificationResult = { ...passedVerification, passed: false, errors: ["V6 improvement below minDelta"], outcome: "DISCARDED_NO_GAIN" };
+    const services = makeServices(count, () => discarded);
+    const result = await new DurableWorkflow(services).run(workflowInput(directory, services));
+    assert.equal(result.receipt?.outcome, "DISCARDED_NO_GAIN");
+    assert.equal(result.receipt?.attempt, 0);
+    assert.equal(count.edit, 1);
+    assert.equal(count.submit, 1);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test("workflow allows exactly one revision attempt on a failed verification", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "epochshift-revision-"));
+  try {
+    const count = counters();
+    const invalid: VerificationResult = { ...passedVerification, passed: false, errors: ["V5 bad splitHash"], outcome: "BLOCKED_INVALID_METRICS" };
+    const services = makeServices(count, () => count.verify === 1 ? invalid : passedVerification);
+    const result = await new DurableWorkflow(services).run(workflowInput(directory, services));
+    assert.equal(result.receipt?.attempt, 1);
+    assert.equal(result.receipt?.outcome, "READY_FOR_REVIEW");
+    assert.equal(count.edit, 2);
+    assert.equal(count.submit, 2);
+    assert.equal(count.propose, 1);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});

@@ -1,0 +1,115 @@
+import { createHash } from "node:crypto";
+import { mkdir } from "node:fs/promises";
+import { dirname } from "node:path";
+import { runAgent } from "@future-agi/omega-sdk";
+import { FileMemoryStore } from "@future-agi/omega-memory";
+import type { ExperimentHypothesis, RunReceipt } from "../types.ts";
+
+const CATEGORIES: ExperimentHypothesis["category"][] = ["feature_engineering", "hyperparameter", "regularization", "model_family", "preprocessing", "ensembling"];
+const DIRECTIONS: ExperimentHypothesis["expectedDirection"][] = ["increase", "decrease"];
+
+export interface AnalystInput {
+  model: string;
+  allowedEditPaths: string[];
+  receipts: RunReceipt[];
+  seenFingerprints: string[];
+  offline?: boolean;
+}
+
+export interface ReceiptMemory {
+  recall(): Promise<string[]>;
+  remember(summary: string): Promise<void>;
+}
+
+export class OmegaReceiptMemory implements ReceiptMemory {
+  private readonly store: FileMemoryStore;
+  private readonly filePath: string;
+
+  constructor(filePath: string) {
+    this.filePath = filePath;
+    this.store = new FileMemoryStore(filePath);
+  }
+
+  async recall(): Promise<string[]> {
+    const records = await this.store.list("global");
+    return records.filter((record) => record.tags.includes("epochshift-receipt")).map((record) => record.content);
+  }
+
+  async remember(summary: string): Promise<void> {
+    await mkdir(dirname(this.filePath), { recursive: true });
+    await this.store.put({ scope: "global", content: summary, tags: ["epochshift-receipt"], importance: 0.7 });
+  }
+
+}
+
+export function hypothesisFingerprint(category: ExperimentHypothesis["category"], plannedChange: string): string {
+  const normalized = plannedChange.trim().replace(/\s+/g, " ");
+  return createHash("sha256").update(`${category}\n${normalized}`, "utf8").digest("hex");
+}
+
+export function parseHypothesis(text: string, allowedFiles: string[]): ExperimentHypothesis {
+  const parsed: unknown = JSON.parse(stripJsonFence(text));
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new Error("Analyst output must be a JSON object");
+  const value = parsed as Record<string, unknown>;
+  if (typeof value.category !== "string" || !CATEGORIES.includes(value.category as ExperimentHypothesis["category"])) throw new Error("Analyst output has an invalid category");
+  if (typeof value.expectedDirection !== "string" || !DIRECTIONS.includes(value.expectedDirection as ExperimentHypothesis["expectedDirection"])) throw new Error("Analyst output has an invalid expectedDirection");
+  if (typeof value.targetFiles !== "object" || !Array.isArray(value.targetFiles) || value.targetFiles.some((file) => typeof file !== "string" || !allowedFiles.includes(file))) throw new Error("Analyst targetFiles must be a subset of allowedEditPaths");
+  for (const field of ["id", "title", "rationale", "plannedChange"] as const) {
+    if (typeof value[field] !== "string" || value[field].trim() === "") throw new Error(`Analyst output field '${field}' must be a non-empty string`);
+  }
+  if (value.targetFiles.length === 0) throw new Error("Analyst targetFiles must not be empty");
+  const category = value.category as ExperimentHypothesis["category"];
+  const fingerprint = hypothesisFingerprint(category, value.plannedChange as string);
+  return {
+    id: value.id as string,
+    title: value.title as string,
+    category,
+    rationale: value.rationale as string,
+    expectedDirection: value.expectedDirection as ExperimentHypothesis["expectedDirection"],
+    plannedChange: value.plannedChange as string,
+    targetFiles: value.targetFiles as string[],
+    fingerprint,
+  };
+}
+
+function stripJsonFence(text: string): string {
+  const trimmed = text.trim();
+  const match = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed);
+  return match?.[1]?.trim() ?? trimmed;
+}
+
+export class Analyst {
+  private readonly memory: ReceiptMemory;
+  private readonly runModel: typeof runAgent;
+
+  constructor(memory: ReceiptMemory, runModel: typeof runAgent = runAgent) {
+    this.memory = memory;
+    this.runModel = runModel;
+  }
+
+  async propose(input: AnalystInput): Promise<ExperimentHypothesis> {
+    if (input.allowedEditPaths.length === 0) throw new Error("Analyst requires at least one allowed edit path");
+    const memory = await this.memory.recall();
+    const receiptSummaries = input.receipts.map((receipt) => `${receipt.runId}: ${receipt.outcome}; metric=${receipt.metrics?.cvScore ?? "n/a"}; delta=${receipt.deltaFromBest ?? "n/a"}; note=${receipt.honestNote}`);
+    const prompt = input.offline
+      ? JSON.stringify(this.offlineHypothesis(input.allowedEditPaths))
+      : await this.askModel(input.model, input.allowedEditPaths, receiptSummaries, memory);
+    const hypothesis = parseHypothesis(prompt, input.allowedEditPaths);
+    if (input.seenFingerprints.includes(hypothesis.fingerprint) || memory.some((record) => record.includes(hypothesis.fingerprint))) throw new Error("Analyst proposed a duplicate hypothesis fingerprint");
+    await this.memory.remember(`${hypothesis.fingerprint}: ${hypothesis.category}: ${hypothesis.plannedChange}`);
+    return hypothesis;
+  }
+
+  private offlineHypothesis(allowedFiles: string[]): Omit<ExperimentHypothesis, "fingerprint"> {
+    return { id: "hyp-offline", title: "Adjust regularization", category: "regularization", rationale: "Offline deterministic smoke hypothesis.", expectedDirection: "increase", plannedChange: "Increase the baseline model regularization strength by one fixed step.", targetFiles: [allowedFiles[0]] };
+  }
+
+  private async askModel(model: string, allowedFiles: string[], receipts: string[], memory: string[]): Promise<string> {
+    const result = await this.runModel({
+      name: "EpochShift Analyst",
+      model,
+      instructions: "Propose exactly one single-variable ML experiment as one JSON object matching ExperimentHypothesis. Return no markdown. Never propose files outside allowedEditPaths. The fingerprint field may be omitted; the host computes it.",
+    }, JSON.stringify({ allowedEditPaths: allowedFiles, priorReceipts: receipts, omegaMemory: memory }));
+    return typeof result.content === "string" ? result.content : JSON.stringify(result.content);
+  }
+}

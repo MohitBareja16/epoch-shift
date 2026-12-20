@@ -6,7 +6,7 @@ export type GitExecutor = (args: string[], cwd: string) => Promise<string>;
 
 function defaultGit(args: string[], cwd: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    nodeExecFile("git", args, { cwd, shell: false, encoding: "utf8" }, (error, stdout, stderr) => {
+    nodeExecFile("git", args, { cwd, shell: false, encoding: "utf8", env: { ...process.env, PATH: "/usr/local/bin:/usr/bin:/bin" } }, (error, stdout, stderr) => {
       if (error) reject(new Error(`git ${args[0]} failed: ${stderr || error.message}`));
       else resolve(stdout.trim());
     });
@@ -48,7 +48,7 @@ export class WorktreeManager {
     const changedFiles = async (): Promise<string[]> => {
       const tracked = await this.git(["diff", "--name-only", baseSha], directory);
       const untracked = await this.git(["ls-files", "--others", "--exclude-standard"], directory);
-      return [...new Set(`${tracked}\n${untracked}`.split("\n").map((name) => name.trim()).filter(Boolean))].sort();
+      return [...new Set(`${tracked}\n${untracked}`.split("\n").map((name) => name.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
     };
     const commit = async (message: string, allowedPaths: string[]): Promise<string> => {
       const files = await changedFiles();
