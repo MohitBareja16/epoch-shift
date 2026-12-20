@@ -73,6 +73,11 @@ export class DurableWorkflow {
     const runsDir = input.runsDir ?? "runs";
     await mkdir(join(runsDir, input.shiftId), { recursive: true });
     let checkpoint = await loadCheckpoint(input.shiftId, runsDir) ?? newCheckpoint(input);
+    if (checkpoint.activeRun === null && !checkpoint.completedRunIds.includes(input.runId)) {
+      checkpoint.activeRun = newCheckpoint(input).activeRun;
+      checkpoint.updatedAt = new Date().toISOString();
+      await saveCheckpoint(input.shiftId, checkpoint, runsDir);
+    }
     const active = assertActive(checkpoint);
     if (active.runId !== input.runId) throw new Error(`Checkpoint active run '${active.runId}' does not match '${input.runId}'`);
     const persist = async (step: StepName): Promise<void> => {

@@ -1,0 +1,48 @@
+{
+  "shiftId": "night-local",
+  "projectName": "EpochShift",
+  "runner": "kaggle",
+  "metricName": "harrell_c_index",
+  "metricDirection": "maximize",
+  "minDelta": 0.01,
+  "seed": 42,
+  "maxIterations": 20,
+  "maxDurationHours": 7,
+  "slotIntervalMinutes": 0,
+  "maxRevisionsPerRun": 1,
+  "allowedEditPaths": ["target/train.py"],
+  "frozenPaths": ["target/prepare_split.py", "target/evaluate.py"],
+  "sonarqube": {
+    "hostUrl": "https://sonarcloud.io",
+    "projectKey": "MohitBareja16_epoch-shift",
+    "branchBase": "main",
+    "pollTimeoutSeconds": 300,
+    "pollIntervalSeconds": 15
+  },
+  "github": {
+    "repo": "MohitBareja16/epoch-shift",
+    "baseBranch": "main",
+    "openDraftPrs": true
+  },
+  "local": {
+    "pythonBin": "python3",
+    "trainScript": "target/train.py",
+    "runTimeoutSeconds": 900
+  },
+  "kaggle": {
+    "username": "mohitbareja16",
+    "kernelSlug": "epochshift-runner",
+    "datasetSources": [],
+    "competitionSources": ["novartis-breastcancer"],
+    "isPrivate": true,
+    "enableGpu": false,
+    "enableInternet": false,
+    "pollTimeoutSeconds": 1800,
+    "pollIntervalSeconds": 30
+  },
+  "models": {
+    "analyst": "openai:gpt-4o-mini",
+    "morningEditor": "openai:gpt-4o-mini",
+    "tirionAccess": "workspace"
+  }
+}

@@ -130,6 +130,27 @@ test("workflow checkpoints every step and writes a verified receipt", async () =
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
+test("workflow starts run-001 cleanly from a baseline-only checkpoint", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "epochshift-baseline-resume-"));
+  try {
+    const count = counters();
+    const services = makeServices(count);
+    const now = new Date().toISOString();
+    const baselineOnly: ShiftCheckpoint = {
+      schemaVersion: 1, shiftId: "shift-test", startedAt: now, updatedAt: now,
+      baseline: { score: 0.7, splitHash: "split", seed: 42, commitSha: "base-0" },
+      bestScore: 0.7, bestRunId: "run-000", completedRunIds: ["run-000"], seenHypothesisFingerprints: [], activeRun: null,
+    };
+    await saveCheckpoint("shift-test", baselineOnly, join(directory, "runs"));
+    const input = { ...workflowInput(directory, services), runId: "run-001", branch: "exp/run-001" };
+    const result = await new DurableWorkflow(services).run(input);
+    assert.equal(result.receipt?.runId, "run-001");
+    assert.deepEqual(result.checkpoint.completedRunIds, ["run-000", "run-001"]);
+    assert.equal(count.propose, 1);
+    assert.equal(count.submit, 1);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
 test("workflow resume reattaches RUNNING handle without repeating Tirion or submit", async () => {
   const directory = await mkdtemp(join(tmpdir(), "epochshift-resume-"));
   try {

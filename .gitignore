@@ -5,6 +5,8 @@
 node_modules/
 dist/
 .epochshift-stage/
+runs/**/shift.lock
+target/data/
 __pycache__/
 *.pyc
 .env

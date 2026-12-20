@@ -40,7 +40,7 @@ function finite(value: unknown): value is number {
 
 function defaultGitDiff(args: string[], cwd: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    nodeExecFile("git", args, { cwd, shell: false, encoding: "utf8", env: { ...process.env, PATH: "/usr/local/bin:/usr/bin:/bin" } }, (error, stdout, stderr) => {
+    nodeExecFile("/usr/bin/git", args, { cwd, shell: false, encoding: "utf8", env: { ...process.env, PATH: "/usr/bin:/bin" } }, (error, stdout, stderr) => {
       if (error) reject(new Error(stderr || error.message));
       else resolve(stdout);
     });

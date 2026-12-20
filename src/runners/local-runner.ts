@@ -43,7 +43,7 @@ export class LocalRunner implements RunnerAdapter {
     const logPath = join(ctx.artifactDir, "train.log");
     const log = createWriteStream(logPath, { flags: "a", mode: 0o600 });
     const args = [join(ctx.worktreeDir, "target", "train.py"), "--out", ctx.artifactDir, "--seed", String(ctx.seed), "--run-id", ctx.runId];
-    if (this.options.synthetic) args.push("--synthetic");
+    if (this.options.synthetic) args.push("--synthetic", "--data-dir", join(ctx.artifactDir, "synthetic-data"));
     const child = this.spawnProcess(this.options.pythonBin ?? "python3", args, { cwd: ctx.worktreeDir, shell: false, stdio: ["ignore", "pipe", "pipe"] });
     child.stdout?.pipe(log, { end: false });
     child.stderr?.pipe(log, { end: false });

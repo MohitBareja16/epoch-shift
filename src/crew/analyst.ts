@@ -74,8 +74,14 @@ export function parseHypothesis(text: string, allowedFiles: string[]): Experimen
 
 function stripJsonFence(text: string): string {
   const trimmed = text.trim();
-  const match = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed);
-  return match?.[1]?.trim() ?? trimmed;
+  if (!trimmed.startsWith("```")) return trimmed;
+  const lineEnd = trimmed.indexOf("\n");
+  if (lineEnd < 0) return trimmed;
+  const label = trimmed.slice(3, lineEnd).trim().toLowerCase();
+  if (label !== "" && label !== "json") return trimmed;
+  const body = trimmed.slice(lineEnd + 1).trim();
+  if (!body.endsWith("```")) return trimmed;
+  return body.slice(0, -3).trim();
 }
 
 export class Analyst {
@@ -92,7 +98,7 @@ export class Analyst {
     const memory = await this.memory.recall();
     const receiptSummaries = input.receipts.map((receipt) => `${receipt.runId}: ${receipt.outcome}; metric=${receipt.metrics?.cvScore ?? "n/a"}; delta=${receipt.deltaFromBest ?? "n/a"}; note=${receipt.honestNote}`);
     const prompt = input.offline
-      ? JSON.stringify(this.offlineHypothesis(input.allowedEditPaths))
+      ? JSON.stringify(this.offlineHypothesis(input.allowedEditPaths, input.receipts.length + 1))
       : await this.askModel(input.model, input.allowedEditPaths, receiptSummaries, memory);
     const hypothesis = parseHypothesis(prompt, input.allowedEditPaths);
     if (input.seenFingerprints.includes(hypothesis.fingerprint) || memory.some((record) => record.includes(hypothesis.fingerprint))) throw new Error("Analyst proposed a duplicate hypothesis fingerprint");
@@ -100,8 +106,8 @@ export class Analyst {
     return hypothesis;
   }
 
-  private offlineHypothesis(allowedFiles: string[]): Omit<ExperimentHypothesis, "fingerprint"> {
-    return { id: "hyp-offline", title: "Adjust regularization", category: "regularization", rationale: "Offline deterministic smoke hypothesis.", expectedDirection: "increase", plannedChange: "Increase the baseline model regularization strength by one fixed step.", targetFiles: [allowedFiles[0]] };
+  private offlineHypothesis(allowedFiles: string[], revision: number): Omit<ExperimentHypothesis, "fingerprint"> {
+    return { id: `hyp-offline-${revision}`, title: "Adjust regularization", category: "regularization", rationale: "Offline deterministic smoke hypothesis.", expectedDirection: "increase", plannedChange: `Increase the baseline model regularization strength by one fixed step; planned variation ${revision}.`, targetFiles: [allowedFiles[0]] };
   }
 
   private async askModel(model: string, allowedFiles: string[], receipts: string[], memory: string[]): Promise<string> {

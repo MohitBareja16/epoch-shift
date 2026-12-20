@@ -1,0 +1,82 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { cvProgressionChart, shiftTimelineChart, trainValidationGapChart } from "../src/report/charts.ts";
+import { renderReport } from "../src/report/render.ts";
+import type { RunReceipt } from "../src/types.ts";
+
+function receipt(runId: string, outcome: RunReceipt["outcome"], cvScore: number | null): RunReceipt {
+  return {
+    schemaVersion: 1, shiftId: "report-test", runId, attempt: 0, outcome,
+    hypothesis: runId === "run-000" ? null : { id: "hyp-1", title: "Regularize", category: "regularization", rationale: "Reduce overfit", expectedDirection: "increase", plannedChange: "Increase alpha", targetFiles: ["target/train.py"], fingerprint: "hash" },
+    branch: `exp/${runId}`, commitSha: null, changedFiles: [], runnerHandle: null,
+    metrics: cvScore === null ? null : { schemaVersion: 1, runId, splitHash: "split-a", seed: 42, metricName: "harrell_c_index", cvScore, trainScore: cvScore + 0.1, foldScores: [cvScore, cvScore], durationSeconds: 3, modelFamily: "fixture", featureCount: 2 },
+    baselineScore: 0.65, previousBestScore: 0.65, deltaFromBest: cvScore === null ? null : cvScore - 0.65,
+    overfitGap: cvScore === null ? null : 0.1, verifierErrors: [], sonarGate: null, draftPrUrl: null,
+    startedAt: "2026-12-21T00:00:00.000Z", finishedAt: "2026-12-21T00:00:03.000Z", durationSeconds: 3,
+    honestNote: outcome === "READY_FOR_REVIEW" ? "Verified and ready." : "Training failed safely.",
+  };
+}
+
+async function withTemp(callback: (directory: string) => Promise<void>): Promise<void> {
+  const directory = await mkdtemp(join(tmpdir(), "epochshift-report-"));
+  try { await callback(directory); } finally { await rm(directory, { recursive: true, force: true }); }
+}
+
+test("charts gracefully render no-run and single-run cases with SVG titles", () => {
+  assert.match(cvProgressionChart([], null), /No experiment runs recorded/);
+  assert.match(trainValidationGapChart([]), /No experiment runs recorded/);
+  assert.match(shiftTimelineChart([]), /No timeline events recorded/);
+  const one = receipt("run-000", "BASELINE", 0.65);
+  assert.match(cvProgressionChart([one], 0.65), /<title>run-000/);
+  assert.match(trainValidationGapChart([one]), /Train vs\. Validation Gap/);
+  assert.match(shiftTimelineChart([{ label: "run-000", startedAt: one.startedAt, finishedAt: one.finishedAt, outcome: one.outcome }]), /run-000/);
+});
+
+test("charts render all-failed and mixed outcome statuses", () => {
+  const failed = [receipt("run-001", "BLOCKED_RUNNER", null), receipt("run-002", "BLOCKED_GATE", null)];
+  assert.match(cvProgressionChart(failed, 0.65), /no valid CV score/);
+  assert.match(trainValidationGapChart(failed), /No valid train\/validation pairs recorded/);
+  const mixed = [receipt("run-001", "READY_FOR_REVIEW", 0.8), receipt("run-002", "DISCARDED_NO_GAIN", 0.7), receipt("run-003", "BLOCKED_RUNNER", null)];
+  const chart = cvProgressionChart(mixed, 0.65);
+  assert.match(chart, /#35d07f/);
+  assert.match(chart, /#8b93a7/);
+  assert.match(chart, /#f06b6b/);
+  assert.match(chart, /stroke-dasharray/);
+});
+
+test("renderer writes self-contained dark HTML and Markdown including corrupt receipt warning", async () => withTemp(async (directory) => {
+  const shiftDir = join(directory, "report-test");
+  const receiptDir = join(shiftDir, "receipts");
+  await mkdir(receiptDir, { recursive: true });
+  await writeFile(join(receiptDir, "run-001.json"), JSON.stringify(receipt("run-001", "READY_FOR_REVIEW", 0.82)), "utf8");
+  await writeFile(join(receiptDir, "run-002.json"), "{broken", "utf8");
+  await writeFile(join(shiftDir, "events.jsonl"), [
+    JSON.stringify({ ts: "2026-12-21T00:00:00.000Z", runId: "run-001", event: "tirion_started" }),
+    JSON.stringify({ ts: "2026-12-21T00:00:01.000Z", runId: "run-001", event: "lock_recovered" }),
+  ].join("\n"), "utf8");
+  const result = await renderReport({ shiftId: "report-test", runsDir: directory, brief: { narrative: "A concise account.", nextNightQueue: ["Review the blocked evidence", "Test one regularization change"] } });
+  const html = await readFile(result.htmlPath, "utf8");
+  const markdown = await readFile(result.markdownPath, "utf8");
+  assert.match(html, /Needs You Today/);
+  assert.match(html, /Experiment Leaderboard/);
+  assert.match(html, /What Went Wrong/);
+  assert.match(html, /MISSING\/CORRUPT RECEIPT/);
+  assert.match(html, /Crash Recovery &amp; Audit Integrity/);
+  assert.doesNotMatch(html, /<script|https?:\/\/.*(?:cdn|unpkg)/i);
+  assert.match(markdown, /What Went Wrong/);
+  assert.match(markdown, /MISSING\/CORRUPT RECEIPT/);
+  assert.equal(result.stats.recoveries, 1);
+  assert.equal(result.stats.duplicateTirionRunIds.length, 0);
+  assert.deepEqual(result.warnings, ["run-002.json: MISSING/CORRUPT RECEIPT"]);
+}));
+
+test("empty report explicitly records zero failures and baseline/dashboard sections", async () => withTemp(async (directory) => {
+  const result = await renderReport({ shiftId: "empty", runsDir: directory });
+  const html = await readFile(result.htmlPath, "utf8");
+  assert.match(html, /0 failures recorded — verify logs for completeness\./);
+  assert.match(html, /Best CV Score/);
+  assert.match(html, /Next Night's Queue/);
+}));
