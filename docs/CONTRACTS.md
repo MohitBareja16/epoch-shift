@@ -43,10 +43,12 @@ export interface EpochShiftConfig {
   };
   kaggle?: {
     username: string;                  // e.g. "mohitbareja16"
-    kernelSlug: string;                // e.g. "epochshift-runner"
-    datasetSources: string[];          // e.g. ["owner/dataset"]
-    enableGpu: boolean;
-    enableInternet: boolean;           // default false when offline dataset suffices
+    kernelSlug: string;                // e.g. "epochshift-novartis-runner"
+    datasetSources: string[];          // e.g. []
+    competitionSources: string[];      // e.g. ["novartis-breastcancer"]
+    isPrivate: boolean;                // default true
+    enableGpu: boolean;                // true if model uses GPU, false for fast CPU GBDT/Cox
+    enableInternet: boolean;           // default false (competition data mounted offline!)
     pollTimeoutSeconds: number;        // e.g. 1800
     pollIntervalSeconds: number;       // e.g. 30
   };

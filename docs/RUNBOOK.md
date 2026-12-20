@@ -17,13 +17,14 @@
 
 ---
 
-## 2. Target Dataset Selection Checklist
+## 2. Target Competition Locked In (`novartis-breastcancer`)
 
-Pick a **real public tabular dataset** for `target/` before starting the 6-hour run:
-* Small enough that 1 local CV run finishes in **15 s – 5 min** (so 10–25 iterations fit comfortably inside 6–7 hours with pacing, or fast experiments + real Kaggle run!).
-* Classic binary classification (`roc_auc`) or regression (`rmse`) with room to improve from a simple baseline (e.g., Kaggle Playground Series tabular dataset, Titanic, Spaceship Titanic, Heart Disease, or California Housing / Bike Sharing).
-* **Important:** `target/prepare_split.py` must be **deterministic and frozen** before `run-000` (5-fold StratifiedKFold / KFold with fixed seed, writing `split_hash`).
-* Do **not** commit large raw CSVs (>5 MB) directly; either use a tiny public dataset or provide a reproducible `target/fetch_data.py` script (with offline fallback via `sklearn.datasets` if network fails).
+* **Competition:** [`novartis-breastcancer`](https://www.kaggle.com/competitions/novartis-breastcancer/overview) ($50,000 Featured · deadline Mar 18, 2027 · `userHasEntered: True` verified for `mohitbareja16`).
+* **Task:** Day-99 landmark progression-free survival ranking (`PROGRESS`, `PROGRESSDAY`) joining `train.csv` + 8 relational clinical tables (`ECG`, `ECOG`, `PriorMED`, `PriorRAD`, `PriorSUR`, `QS1`, `QS2`, `VS`, ~1.2 MB total).
+* **Metric:** **Harrell's C-index (`harrell_c_index`, `maximize`)** — note that `train.csv` contains `STUDYTYPE = 2` while hidden test contains both `STUDYTYPE = 1` and `2`, so CV must track censoring-aware ranking and watch overfitting closely!
+* **Data rule (strict!):** **Never commit Kaggle competition CSVs to GitHub.** `KaggleRunner` mounts them remotely via `competition_sources: ["novartis-breastcancer"]` with `is_private: true`. Local CI/tests use a small synthetic survival fixture generated in code.
+* **Frozen split:** `target/prepare_split.py` builds a deterministic 5-fold StratifiedKFold (stratified on `PROGRESS` event indicator, fixed seed) and writes a SHA-256 `split_hash`.
+* **Overnight compute:** Training runs on **Kaggle servers** via `KaggleRunner` (no local GPU needed). The lightweight Node/Omega controller only polls & checkpoints (~0% CPU; keep awake with `systemd-inhibit --what=sleep:idle` during the 6–8h shift).
 
 ---
 

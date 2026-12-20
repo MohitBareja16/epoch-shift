@@ -10,7 +10,8 @@
 | **Primary Coding Agent** | Tirion (Sonar) |
 | **Agent Orchestrator** | Omega (`@future-agi/omega-core`, `@future-agi/omega-sdk`, `@future-agi/omega-memory` v1.8.0) |
 | **Code Quality Gate** | SonarQube Cloud (`MohitBareja16_my-night-shift`, Automatic Analysis) |
-| **Initial Runners** | `LocalRunner` (Python/CPU) + `KaggleRunner` (Kaggle CLI `2.2.5`) |
+| **Initial Runners** | `KaggleRunner` (**primary overnight runner**, Kaggle CLI `2.2.5`) + `LocalRunner` (offline synthetic smoke tests & CI) |
+| **Target Competition** | [`novartis-breastcancer`](https://www.kaggle.com/competitions/novartis-breastcancer/overview) ($50k Featured · Day-99 landmark survival ranking · Harrell's C-index `maximize`) |
 | **License** | MIT |
 | **Status** | Pre-build Specification (Dec 20, 2026) |
 
@@ -50,11 +51,11 @@ Remove any one of the three tools and EpochShift loses a core guarantee:
 ## 4. Product Scope
 
 ### 4.1 In Scope (v1 — Hackathon MVP)
-1. **Baseline ML target project** bundled in `target/` using a real public dataset (tabular classification/regression runnable locally with `numpy`, `pandas`, `scikit-learn`, `lightgbm`, `xgboost` — all pre-installed on this machine) with a **frozen, hashed CV split** and deterministic seed.
+1. **ML target project for [`novartis-breastcancer`](https://www.kaggle.com/competitions/novartis-breastcancer/overview)** bundled in `target/` — relational Day-99 landmark survival tables (`train.csv` + `ECG`, `ECOG`, `PriorMED`, `PriorRAD`, `PriorSUR`, `QS1`, `QS2`, `VS`, ~1.2 MB total), metric **Harrell's C-index (`maximize`)** on `(PROGRESS, PROGRESSDAY)`, **never redistributed in GitHub** (mounted directly inside Kaggle via `competition_sources: ["novartis-breastcancer"]`). Offline CI/tests use a tiny synthetic survival fixture generated in code.
 2. **4-Role Omega Crew** (`Analyst`, `Engineer`, `Gatekeeper`, `Morning Editor`) running on a **checkpointed, crash-safe workflow**.
 3. **Pluggable `RunnerAdapter` interface** with **two working real implementations**:
-   * **`LocalRunner`**: spawns the isolated Python training script, persists PID/run-id, supports mid-run re-attach / clean recovery, streams stdout/stderr to `runs/`.
-   * **`KaggleRunner`**: pushes a versioned kernel via `kaggle` CLI (`kernels push`), polls status (`kernels status`), fetches outputs & metrics (`kernels output`), and survives controller restarts by re-attaching to the saved kernel slug + version.
+   * **`KaggleRunner` (primary overnight runner):** pushes a **private** versioned kernel via `kaggle` CLI (`kernels push`) with `competition_sources: ["novartis-breastcancer"]`, runs training on **Kaggle's compute** (CPU/GPU — no laptop GPU needed!), polls status (`kernels status`), fetches outputs & metrics (`kernels output`), and survives controller restarts by re-attaching to the saved kernel slug + version.
+   * **`LocalRunner` (fast smoke/CI runner):** spawns the isolated Python training script against a synthetic survival fixture (or local user-downloaded data), persists PID/run-id, supports mid-run re-attach / clean recovery, streams stdout/stderr to `runs/`.
 4. **Isolated git worktree per experiment** (`exp/run-XXX`) so `main` is never modified by unattended agents.
 5. **Deterministic Verifier (pure code, zero LLM calls)**:
    * Checks allowed-file boundaries (no changes to split generator, evaluator, or runner scripts).

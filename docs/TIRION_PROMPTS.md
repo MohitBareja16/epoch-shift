@@ -22,28 +22,29 @@ Keep functions small and SonarQube-clean (no empty catches, no shell strings, st
 
 ---
 
-## Prompt 2 — Frozen ML Target Baseline (`target/`)
+## Prompt 2 — Frozen `novartis-breastcancer` Survival Target (`target/`)
 ```text
 Read docs/PRD.md, docs/CONTRACTS.md, and docs/VERIFICATION.md.
-Create the self-contained tabular ML target under target/ using Python libraries already installed (numpy, pandas, scikit-learn, lightgbm, xgboost):
-1. target/requirements.txt listing pinned versions used.
-2. target/prepare_split.py (FROZEN): loads a real public tabular dataset (e.g. a compact scikit-learn/OpenML or reproducible local CSV fetcher) and writes deterministic 5-fold StratifiedKFold indices plus a SHA-256 split_hash. Must use explicit UTF-8 encoding and with-context managers.
-3. target/evaluate.py (FROZEN): helper functions that compute cvScore, trainScore, foldScores, assert finite values, and verify split_hash matches the frozen split.
-4. target/train.py (EDITABLE BY TIRION): simple baseline (e.g. LogisticRegression or shallow RandomForest) accepting --out <artifactDir> --seed <seed>, writing <artifactDir>/metrics.json matching MetricPayload schemaVersion 1 in docs/CONTRACTS.md.
-5. Add a Python sanity test in test/test_target.py verifying deterministic split_hash and valid metrics.json.
-Keep Python SonarQube-clean: type hints, encoding="utf-8", no bare except:, fixed random_state, low complexity. Run target/prepare_split.py and target/train.py to verify.
+Create the self-contained survival-ranking target for the Kaggle competition `novartis-breastcancer` (Day-99 landmark PFS: `PROGRESS`, `PROGRESSDAY`, joining `train.csv` + optional relational tables `train/ECG.csv`, `ECOG.csv`, `PriorMED.csv`, `PriorRAD.csv`, `PriorSUR.csv`, `QS1.csv`, `QS2.csv`, `VS.csv`).
+CRITICAL: NEVER commit Kaggle competition CSVs! On Kaggle, data lives under `/kaggle/input/novartis-breastcancer/` (mounted via `competition_sources`). For offline CI tests, provide a tiny synthetic survival fixture generator.
+1. target/requirements.txt listing pinned versions used (standard Kaggle/local libs: numpy, pandas, scikit-learn, lightgbm, xgboost).
+2. target/prepare_split.py (FROZEN): loads `train.csv` from `--data-dir` (or synthetic fixture when `--synthetic` is passed), builds deterministic 5-fold StratifiedKFold indices stratified on `PROGRESS`, and writes a SHA-256 `split_hash` over sorted `(USUBJID, fold)` pairs.
+3. target/evaluate.py (FROZEN): implements pure-NumPy **Harrell's C-index** (`harrell_c_index`, higher risk score = earlier progression, properly handling censoring `PROGRESS == 1` vs `0` and ties), plus helpers that assert finite scores and verify `split_hash`.
+4. target/train.py (EDITABLE BY TIRION): simple baseline (e.g. basic numeric features from `train.csv` + LightGBM/XGBoost/Ridge-like survival proxy or Cox-style classifier/ranker) accepting `--data-dir <dir> --out <artifactDir> --seed <seed> [--synthetic]`, auto-detecting `/kaggle/input/novartis-breastcancer` when `--data-dir` is omitted on Kaggle, writing `<artifactDir>/metrics.json` matching `MetricPayload` schemaVersion 1 (`metricName: "harrell_c_index"`).
+5. Add a Python sanity test in test/test_target.py using `--synthetic` verifying Harrell's C-index correctness, deterministic `split_hash`, and valid `metrics.json`.
+Keep Python SonarQube-clean: type hints, encoding="utf-8", with-context managers, no bare except:, fixed random_state, low complexity. Run the synthetic test to verify.
 ```
 
 ---
 
-## Prompt 3 — `RunnerAdapter`, `LocalRunner`, and `KaggleRunner`
+## Prompt 3 — `RunnerAdapter`, `KaggleRunner` (Primary), and `LocalRunner`
 ```text
 Read docs/ARCHITECTURE.md and docs/CONTRACTS.md (section 4 & 8.2).
 Implement the pluggable runner layer using child_process.execFile / spawn with shell: false only:
 1. src/runners/adapter.ts defining RunnerAdapter, RunHandle, and RunStatusSnapshot.
-2. src/runners/local-runner.ts: spawns python3 target/train.py --out <artifactDir> --seed <seed> inside the worktree, redirects output to train.log, returns RunHandle with pid immediately. Implement poll(), reattach() (checks live PID without respawning), fetchArtifacts(), and cancel().
-3. src/runners/kaggle-runner.ts: stages target files + clean kernel-metadata.json (no secrets, is_private: true), pushes via `kaggle kernels push -p <stageDir>`, polls via `kaggle kernels status <ref>`, fetches via `kaggle kernels output <ref> -p <artifactDir>`. Implement reattach() so restarting skips push and resumes polling the saved kernelRef.
-4. Add unit tests in test/runners.test.ts with mocked command executors testing submit, poll, reattach (no duplicate submit!), error, and timeout paths.
+2. src/runners/kaggle-runner.ts (PRIMARY OVERNIGHT RUNNER): stages `target/train.py`, `target/evaluate.py`, `target/prepare_split.py`, and a tiny launcher script (passing `--data-dir /kaggle/input/novartis-breastcancer --out /kaggle/working --seed <seed>`) + clean `kernel-metadata.json` (`is_private`, `competition_sources`, `dataset_sources`, `enable_gpu`, `enable_internet`, zero secrets!), pushes via `kaggle kernels push -p <stageDir>`, polls via `kaggle kernels status <ref>`, fetches via `kaggle kernels output <ref> -p <artifactDir>`. Implement `reattach()` so restarting after a kill skips `push` and resumes polling the saved `kernelRef`.
+3. src/runners/local-runner.ts (fast CI/offline smoke runner): spawns `python3 target/train.py --out <artifactDir> --seed <seed> [--synthetic]` inside the worktree, redirects output to `train.log`, returns RunHandle with `pid` immediately. Implement `poll()`, `reattach()` (checks live PID without respawning), `fetchArtifacts()`, and `cancel()`.
+4. Add unit tests in test/runners.test.ts with mocked command executors testing submit, poll, reattach (no duplicate submit!), error, and timeout paths for BOTH runners.
 Run npm run typecheck and node --test.
 ```
 
@@ -88,7 +89,7 @@ Read docs/MORNING_REPORT.md and docs/RUNBOOK.md.
    Must gracefully handle 0 runs, 1 run, all-failed runs, and mixed outcomes.
 2. src/report/render.ts: builds self-contained dark-mode runs/<shift-id>/report.html and report.md from receipts/*.json + events.jsonl + Morning Editor narrative. Includes KPI cards, "Needs You Today" box, Leaderboard table, and mandatory "What Went Wrong" section.
 3. src/cli.ts: clean CLI supporting `start`, `resume`, `status`, and `report`, plus npm scripts (shift:start, shift:resume, shift:status, shift:report, test) in package.json.
-4. Create epochshift.config.json configured for LocalRunner first (with commented/documented KaggleRunner block) and update .gitignore to ignore runs/**/shift.lock while keeping receipts/logs/reports trackable.
+4. Create epochshift.config.json configured for KaggleRunner (`competitionSources: ["novartis-breastcancer"]`, `metricName: "harrell_c_index"`, `metricDirection: "maximize"`, `isPrivate: true`, `enableGpu: false` by default for fast GBDT/survival runs) plus LocalRunner config for `--synthetic` CI tests. Update .gitignore to ignore `runs/**/shift.lock` and `target/data/` while keeping receipts/logs/reports trackable.
 5. Add unit tests in test/report.test.ts. Run npm run typecheck, node --test, and npm run validate.
 ```
 
