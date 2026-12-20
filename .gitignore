@@ -4,6 +4,7 @@
 !.omega/framework/
 node_modules/
 dist/
+.epochshift-stage/
 __pycache__/
 *.pyc
 .env

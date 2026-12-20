@@ -16,6 +16,7 @@ from sklearn.pipeline import make_pipeline
 
 from evaluate import assert_finite_scores, harrell_c_index
 from prepare_split import prepare
+from path_safety import safe_output_path
 from synthetic_fixture import create_synthetic_fixture
 
 RELATIONAL_TABLES = ("ECG", "ECOG", "PriorMED", "PriorRAD", "PriorSUR", "QS1", "QS2", "VS")
@@ -63,6 +64,7 @@ def train(data_dir: Path, output_dir: Path, seed: int, run_id: str) -> dict[str,
     """Fit seeded fold models and write the MetricPayload contract."""
     started = time.monotonic()
     frame = load_dataset(data_dir)
+    output_dir = safe_output_path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     split = prepare(data_dir, seed, split_path=output_dir / "split.json")
     assignments = split["assignments"]
@@ -91,7 +93,6 @@ def train(data_dir: Path, output_dir: Path, seed: int, run_id: str) -> dict[str,
     full_model = make_pipeline(SimpleImputer(strategy="median"), HistGradientBoostingClassifier(max_iter=60, max_leaf_nodes=7, learning_rate=0.08, random_state=seed))
     full_model.fit(predictors, target)
     train_score = harrell_c_index(target, times, full_model.predict_proba(predictors)[:, 1])
-    output_dir.mkdir(parents=True, exist_ok=True)
     metrics: dict[str, Any] = {
         "schemaVersion": 1, "runId": run_id, "splitHash": split["split_hash"], "seed": seed,
         "metricName": "harrell_c_index", "cvScore": cv_score, "trainScore": train_score,

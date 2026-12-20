@@ -1,0 +1,122 @@
+import { execFile as nodeExecFile } from "node:child_process";
+import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import type { EpochShiftConfig } from "../types.ts";
+import type { RunHandle, RunStatusSnapshot, RunnerAdapter, RunnerState, CommandExecutor } from "./adapter.ts";
+
+export interface KaggleRunnerOptions {
+  config: NonNullable<EpochShiftConfig["kaggle"]>;
+  sourceRoot?: string;
+  stageRoot?: string;
+  pollTimeoutSeconds?: number;
+  execFile?: CommandExecutor;
+  now?: () => number;
+}
+
+function defaultExecFile(command: string, args: string[], options: { cwd?: string; timeout?: number }): Promise<{ stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    nodeExecFile(command, args, { ...options, shell: false, encoding: "utf8" }, (error, stdout, stderr) => {
+      if (error) reject(error);
+      else resolve({ stdout, stderr });
+    });
+  });
+}
+
+function parseRunnerState(text: string): RunnerState {
+  const value = text.toLowerCase();
+  if (value.includes("complete")) return "completed";
+  if (value.includes("error") || value.includes("fail")) return "failed";
+  if (value.includes("cancel")) return "cancelled";
+  if (value.includes("running") || value.includes("queued") || value.includes("submitted")) return "running";
+  return "unknown";
+}
+
+export class KaggleRunner implements RunnerAdapter {
+  readonly kind = "kaggle" as const;
+  private readonly execute: CommandExecutor;
+  private readonly now: () => number;
+  private readonly stageRoot: string;
+  private readonly options: KaggleRunnerOptions;
+
+  constructor(options: KaggleRunnerOptions) {
+    this.options = options;
+    this.execute = options.execFile ?? defaultExecFile;
+    this.now = options.now ?? Date.now;
+    this.stageRoot = options.stageRoot ?? join(process.cwd(), ".epochshift-stage");
+  }
+
+  async submit(ctx: { runId: string; worktreeDir: string; artifactDir: string; seed: number }): Promise<RunHandle> {
+    const stageDir = join(this.stageRoot, ctx.runId);
+    await mkdir(stageDir, { recursive: true });
+    if (!Number.isInteger(ctx.seed)) throw new Error("Kaggle run seed must be an integer");
+    const competition = this.options.config.competitionSources[0];
+    if (!competition || !/^[A-Za-z0-9._-]+$/.test(competition)) throw new Error("Kaggle competitionSources[0] must be a non-empty safe slug");
+    for (const name of ["train.py", "evaluate.py", "prepare_split.py", "synthetic_fixture.py", "path_safety.py"]) {
+      await cp(join(ctx.worktreeDir, "target", name), join(stageDir, name));
+    }
+    await writeFile(join(stageDir, "launcher.py"), this.launcher(ctx.seed, ctx.runId, competition), { encoding: "utf-8", mode: 0o600 });
+    const metadata = {
+      id: `${this.options.config.username}/${this.options.config.kernelSlug}`,
+      title: `EpochShift ${ctx.runId}`,
+      code_file: "launcher.py",
+      language: "python",
+      kernel_type: "script",
+      is_private: this.options.config.isPrivate,
+      enable_gpu: this.options.config.enableGpu,
+      enable_internet: this.options.config.enableInternet,
+      competition_sources: this.options.config.competitionSources,
+      dataset_sources: this.options.config.datasetSources,
+    };
+    await writeFile(join(stageDir, "kernel-metadata.json"), `${JSON.stringify(metadata, null, 2)}\n`, { encoding: "utf-8", mode: 0o600 });
+    const kernelRef = `${this.options.config.username}/${this.options.config.kernelSlug}`;
+    await this.execute("kaggle", ["kernels", "push", "-p", stageDir], { cwd: stageDir });
+    return { runner: "kaggle", runId: ctx.runId, submittedAt: new Date(this.now()).toISOString(), artifactDir: ctx.artifactDir, kernelRef };
+  }
+
+  async poll(handle: RunHandle): Promise<RunStatusSnapshot> {
+    if (handle.runner !== "kaggle" || !handle.kernelRef) return this.status("failed", "Kaggle run handle is missing kernelRef");
+    const timeoutMs = (this.options.pollTimeoutSeconds ?? 1800) * 1000;
+    const elapsed = this.now() - Date.parse(handle.submittedAt);
+    if (elapsed >= timeoutMs) return this.status("timed_out", "Kaggle polling timeout exceeded");
+    try {
+      const result = await this.execute("kaggle", ["kernels", "status", handle.kernelRef], {});
+      return this.status(parseRunnerState(`${result.stdout}\n${result.stderr}`), result.stdout || result.stderr);
+    } catch (error) {
+      return this.status("failed", error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  reattach(handle: RunHandle): Promise<RunStatusSnapshot> {
+    return this.poll(handle);
+  }
+
+  async fetchArtifacts(handle: RunHandle): Promise<{ metricsPath: string; logPath: string }> {
+    if (handle.runner !== "kaggle" || !handle.kernelRef) throw new Error("Kaggle run handle is missing kernelRef");
+    await mkdir(handle.artifactDir, { recursive: true });
+    await this.execute("kaggle", ["kernels", "output", handle.kernelRef, "-p", handle.artifactDir], {});
+    const metricsPath = join(handle.artifactDir, "metrics.json");
+    await readFile(metricsPath, "utf8");
+    return { metricsPath, logPath: join(handle.artifactDir, "train.log") };
+  }
+
+  async cancel(handle: RunHandle): Promise<void> {
+    if (handle.runner !== "kaggle") throw new Error("Cannot cancel a non-Kaggle run with KaggleRunner");
+    throw new Error("Kaggle CLI does not provide a safe kernel cancellation command");
+  }
+
+  private status(state: RunnerState, message: string): RunStatusSnapshot {
+    return { state, message: message.trim(), checkedAt: new Date(this.now()).toISOString() };
+  }
+
+  private launcher(seed: number, runId: string, competition: string): string {
+    return [
+      "from pathlib import Path",
+      "import subprocess",
+      "import sys",
+      "ROOT = Path(__file__).resolve().parent",
+      "sys.path.insert(0, str(ROOT))",
+      `subprocess.run([sys.executable, str(ROOT / 'train.py'), '--data-dir', '/kaggle/input/${competition}', '--out', '/kaggle/working', '--seed', '${seed}', '--run-id', '${runId}'], check=True)`,
+      "",
+    ].join("\n");
+  }
+}

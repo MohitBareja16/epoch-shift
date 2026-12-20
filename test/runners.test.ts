@@ -1,0 +1,111 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PassThrough } from "node:stream";
+import type { ChildProcess } from "node:child_process";
+import { KaggleRunner } from "../src/runners/kaggle-runner.ts";
+import { LocalRunner, type ProcessSpawner } from "../src/runners/local-runner.ts";
+import type { CommandExecutor } from "../src/runners/adapter.ts";
+import type { RunHandle } from "../src/types.ts";
+
+function kaggleConfig() {
+  return { username: "tester", kernelSlug: "epochshift-test", datasetSources: [], competitionSources: ["novartis-breastcancer"], isPrivate: true, enableGpu: false, enableInternet: false, pollTimeoutSeconds: 30, pollIntervalSeconds: 1 };
+}
+
+async function createSources(root: string): Promise<string> {
+  const target = join(root, "target");
+  await mkdir(target, { recursive: true });
+  for (const file of ["train.py", "evaluate.py", "prepare_split.py", "synthetic_fixture.py", "path_safety.py"]) await writeFile(join(target, file), "# source\n", "utf8");
+  return root;
+}
+
+function localProcess(pid: number): ChildProcess {
+  const processLike = new PassThrough() as unknown as ChildProcess;
+  Object.assign(processLike, { pid, stdout: new PassThrough(), stderr: new PassThrough(), kill: () => true });
+  setImmediate(() => processLike.emit("close", 0, null));
+  return processLike;
+}
+
+test("Kaggle submit stages clean metadata and pushes with arguments", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "epochshift-kaggle-submit-"));
+  try {
+    const sourceRoot = await createSources(join(directory, "worktree"));
+    const calls: string[][] = [];
+    const execute: CommandExecutor = async (_command, args) => { calls.push(args); return { stdout: "pushed", stderr: "" }; };
+    const runner = new KaggleRunner({ config: kaggleConfig(), sourceRoot, stageRoot: join(directory, "stage"), execFile: execute });
+    const handle = await runner.submit({ runId: "run-1", worktreeDir: sourceRoot, artifactDir: join(directory, "out"), seed: 17 });
+    assert.equal(handle.kernelRef, "tester/epochshift-test");
+    assert.deepEqual(calls[0].slice(0, 3), ["kernels", "push", "-p"]);
+    const metadata = JSON.parse(await readFile(join(directory, "stage", "run-1", "kernel-metadata.json"), "utf8")) as Record<string, unknown>;
+    assert.equal(metadata.is_private, true);
+    assert.deepEqual(metadata.competition_sources, ["novartis-breastcancer"]);
+    assert.equal(JSON.stringify(metadata).includes("secret"), false);
+    const launcher = await readFile(join(directory, "stage", "run-1", "launcher.py"), "utf8");
+    assert.equal(launcher.includes("/kaggle/working"), true);
+    assert.equal(launcher.includes("/kaggle/input/novartis-breastcancer"), true);
+    assert.equal(launcher.includes("'--run-id', 'run-1'"), true);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test("Kaggle reattach polls saved kernel without pushing; poll handles errors and timeout", async () => {
+  let now = 1_000_000;
+  const calls: string[][] = [];
+  let failPoll = false;
+  const execute: CommandExecutor = async (_command, args) => {
+    calls.push(args);
+    if (failPoll) throw new Error("Kaggle unavailable");
+    return { stdout: "KernelWorkerStatus.RUNNING", stderr: "" };
+  };
+  const runner = new KaggleRunner({ config: kaggleConfig(), pollTimeoutSeconds: 5, execFile: execute, now: () => now });
+  const handle: RunHandle = { runner: "kaggle", runId: "run-1", submittedAt: new Date(now).toISOString(), artifactDir: "/tmp/output", kernelRef: "tester/epochshift-test" };
+  assert.equal((await runner.reattach(handle)).state, "running");
+  assert.deepEqual(calls[0], ["kernels", "status", "tester/epochshift-test"]);
+  failPoll = true;
+  assert.equal((await runner.poll(handle)).state, "failed");
+  failPoll = false;
+  now += 5000;
+  assert.equal((await runner.poll(handle)).state, "timed_out");
+  assert.equal(calls.length, 2);
+});
+
+test("Local submit, poll and reattach retain PID without a second spawn", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "epochshift-local-"));
+  try {
+    let spawns = 0;
+    const spawner: ProcessSpawner = (_command, args, options) => {
+      spawns += 1;
+      assert.equal(options.shell, false);
+      assert.ok(args.includes("--synthetic"));
+      assert.deepEqual(args.slice(args.indexOf("--run-id"), args.indexOf("--run-id") + 2), ["--run-id", "run-2"]);
+      return localProcess(987654321);
+    };
+    const runner = new LocalRunner({ synthetic: true, spawnProcess: spawner, isPidAlive: () => true });
+    const handle = await runner.submit({ runId: "run-2", worktreeDir: directory, artifactDir: join(directory, "out"), seed: 23 });
+    assert.equal(handle.pid, 987654321);
+    assert.equal((await runner.reattach(handle)).state, "running");
+    assert.equal(spawns, 1);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test("Local reattach detects completed, failed, timeout and cancellation", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "epochshift-local-states-"));
+  try {
+    const artifactDir = join(directory, "artifacts");
+    await mkdir(artifactDir);
+    const now = Date.now();
+    const runner = new LocalRunner({ runTimeoutSeconds: 1, now: () => now, isPidAlive: () => false, killProcess: () => { throw new Error("no process"); } });
+    const dead: RunHandle = { runner: "local", runId: "run-x", submittedAt: new Date(now - 2000).toISOString(), artifactDir, pid: 987654321 };
+    assert.equal((await runner.reattach(dead)).state, "failed");
+    const liveTimedOutRunner = new LocalRunner({ runTimeoutSeconds: 1, now: () => now, isPidAlive: () => true });
+    assert.equal((await liveTimedOutRunner.poll(dead)).state, "timed_out");
+    await writeFile(join(artifactDir, "metrics.json"), "{}", "utf8");
+    const generousRunner = new LocalRunner({ runTimeoutSeconds: 60, isPidAlive: () => false, killProcess: () => { throw new Error("no process"); } });
+    const refreshed = { ...dead, submittedAt: new Date().toISOString() };
+    assert.equal((await generousRunner.reattach(refreshed)).state, "completed");
+    await rm(join(artifactDir, "metrics.json"));
+    assert.equal((await generousRunner.poll(refreshed)).state, "failed");
+    await assert.rejects(generousRunner.cancel(refreshed), /ESRCH|process/i);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});

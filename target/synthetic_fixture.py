@@ -6,12 +6,14 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from path_safety import safe_output_path
+
 
 def create_synthetic_fixture(output_dir: str | Path, seed: int = 42, rows: int = 60) -> Path:
     """Write a reproducible primary training table and return its path."""
     if rows < 10:
         raise ValueError("Synthetic fixture requires at least 10 rows")
-    destination = Path(output_dir)
+    destination = safe_output_path(output_dir)
     destination.mkdir(parents=True, exist_ok=True)
     generator = np.random.default_rng(seed)
     risk = generator.normal(size=rows)

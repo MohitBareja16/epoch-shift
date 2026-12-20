@@ -10,6 +10,7 @@ from pathlib import Path
 import pandas as pd
 from sklearn.model_selection import StratifiedKFold
 
+from path_safety import safe_output_path
 from synthetic_fixture import create_synthetic_fixture
 
 
@@ -38,8 +39,9 @@ def prepare(data_dir: Path, seed: int, split_path: Path | None = None) -> dict[s
     pairs = [(str(subject), folds[index]) for index, subject in enumerate(frame["USUBJID"].tolist())]
     result: dict[str, object] = {"assignments": pairs, "split_hash": compute_split_hash(pairs)}
     if split_path is not None:
-        split_path.parent.mkdir(parents=True, exist_ok=True)
-        with split_path.open("w", encoding="utf-8") as output:
+        destination = safe_output_path(split_path)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with destination.open("w", encoding="utf-8") as output:
             json.dump(result, output, ensure_ascii=False, separators=(",", ":"))
             output.write("\n")
     return result
