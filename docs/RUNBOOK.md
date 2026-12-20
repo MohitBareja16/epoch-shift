@@ -10,8 +10,8 @@
 | Omega CLI | `1.8.0` | `omega doctor` core checks pass |
 | Kaggle CLI | `2.2.5` | Installed at `/home/mohitbareja/miniconda3/bin/kaggle`; `~/.kaggle/` present |
 | Python ML libs | Ready | `numpy 2.3.5`, `pandas 3.0.3`, `sklearn 1.8.0`, `lightgbm 4.6.0`, `xgboost 3.2.0`, `matplotlib 3.11.0` (`torch` not installed) |
-| GitHub repo | Live | `https://github.com/MohitBareja16/my-night-shift` (public, MIT `LICENSE`) |
-| SonarQube Cloud | Live | `https://sonarcloud.io/dashboard?id=MohitBareja16_my-night-shift&branch=main` (Automatic Analysis ON) |
+| GitHub repo | Live | `https://github.com/MohitBareja16/epoch-shift` (private during dev; flip public before submit, MIT `LICENSE`) |
+| SonarQube Cloud | Live | `https://sonarcloud.io/dashboard?id=MohitBareja16_epoch-shift&branch=main` (Automatic Analysis ON) |
 
 > **Security reminder:** Never copy `~/.kaggle/` files, API tokens, or `.env` into the repo, staging directories, PR descriptions, or logs. Confirm `git status` before every push.
 
@@ -97,7 +97,7 @@ Before switching `runner` to `"kaggle"` in `epochshift.config.json`:
 
 ## 7. Final Hackathon Submission Checklist (Due Wed Dec 23, 11:59 PM IST)
 
-- [ ] Public GitHub repo `MohitBareja16/my-night-shift` with MIT `LICENSE`, updated `README.md`, and **no committed secrets**
+- [ ] Public GitHub repo `MohitBareja16/epoch-shift` with MIT `LICENSE`, updated `README.md`, and **no committed secrets**
 - [ ] `README.md` discloses any secondary AI coding tools used (list **Antigravity** for pre-build planning/docs; confirm **Tirion** was the primary coding tool!)
 - [ ] SonarQube Cloud Quality Gate **PASSED** on `main` (unmodified default gate!)
 - [ ] Uninterrupted **≥ 6-hour** run log committed in `runs/<shift-id>/events.jsonl`

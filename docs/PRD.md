@@ -4,12 +4,12 @@
 
 | Field | Value |
 | :--- | :--- |
-| **Project Name** | EpochShift (`MohitBareja16/my-night-shift`) |
+| **Project Name** | EpochShift (`MohitBareja16/epoch-shift`) |
 | **Event** | WeMakeDevs **Night Shift** Hackathon (Dec 17–23, 2026, IST) |
 | **Submission Deadline** | Wednesday, December 23, 2026 · 11:59 PM IST |
 | **Primary Coding Agent** | Tirion (Sonar) |
 | **Agent Orchestrator** | Omega (`@future-agi/omega-core`, `@future-agi/omega-sdk`, `@future-agi/omega-memory` v1.8.0) |
-| **Code Quality Gate** | SonarQube Cloud (`MohitBareja16_my-night-shift`, Automatic Analysis) |
+| **Code Quality Gate** | SonarQube Cloud (`MohitBareja16_epoch-shift`, Automatic Analysis) |
 | **Initial Runners** | `KaggleRunner` (**primary overnight runner**, Kaggle CLI `2.2.5`) + `LocalRunner` (offline synthetic smoke tests & CI) |
 | **Target Competition** | [`novartis-breastcancer`](https://www.kaggle.com/competitions/novartis-breastcancer/overview) ($50k Featured · Day-99 landmark survival ranking · Harrell's C-index `maximize`) |
 | **License** | MIT |

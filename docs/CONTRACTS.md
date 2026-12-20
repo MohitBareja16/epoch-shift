@@ -26,13 +26,13 @@ export interface EpochShiftConfig {
   frozenPaths: string[];               // e.g. ["target/prepare_split.py", "target/evaluate.py"]
   sonarqube: {
     hostUrl: string;                   // "https://sonarcloud.io"
-    projectKey: string;                // "MohitBareja16_my-night-shift"
+    projectKey: string;                // "MohitBareja16_epoch-shift"
     branchBase: string;                // "main"
     pollTimeoutSeconds: number;        // e.g. 300
     pollIntervalSeconds: number;       // e.g. 15
   };
   github: {
-    repo: string;                      // "MohitBareja16/my-night-shift"
+    repo: string;                      // "MohitBareja16/epoch-shift"
     baseBranch: string;                // "main"
     openDraftPrs: boolean;             // true (never auto-merge!)
   };
