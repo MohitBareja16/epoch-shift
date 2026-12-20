@@ -39,10 +39,10 @@ export class WorktreeManager {
     this.git = options.git ?? defaultGit;
   }
 
-  async create(runId: string, baseSha: string): Promise<IsolatedWorktree> {
+  async create(runId: string, baseSha: string, branchName?: string): Promise<IsolatedWorktree> {
     if (!/^[A-Za-z0-9._-]+$/.test(runId)) throw new Error("runId contains unsafe characters");
-    const branch = `exp/${runId}`;
-    if (branch === "main") throw new Error("Experiment worktree cannot use main");
+    const branch = branchName ?? `exp/${runId}`;
+    if (!branch.startsWith("exp/") || branch === "main") throw new Error("Experiment worktree branch must start with exp/");
     const directory = join(this.options.worktreeRoot, runId);
     await this.git(["worktree", "add", "-b", branch, directory, baseSha], this.options.repositoryDir);
     const changedFiles = async (): Promise<string[]> => {

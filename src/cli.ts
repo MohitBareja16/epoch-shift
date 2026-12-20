@@ -127,8 +127,8 @@ async function runShift(config: EpochShiftConfig, args: CliArgs, resume: boolean
       const baseSha = await git(["rev-parse", config.github.baseBranch]);
       const worktreeRoot = join(runsDir, config.shiftId, "worktrees");
       const worktreeDir = activeRun?.worktreeDir ?? join(worktreeRoot, runId);
-      const branch = activeRun?.branch ?? `exp/${runId}`;
-      if (!activeRun) await new WorktreeManager({ repositoryDir: process.cwd(), worktreeRoot }).create(runId, baseSha);
+      const branch = activeRun?.branch ?? `exp/${config.shiftId}/${runId}`;
+      if (!activeRun) await new WorktreeManager({ repositoryDir: process.cwd(), worktreeRoot }).create(runId, baseSha, branch);
       const receipts = await loadReceipts(config.shiftId, runsDir);
       const analystModelRunner = config.models.analyst === "tirion" ? createTirionModelRunner() : undefined;
       const analyst = new Analyst(new OmegaReceiptMemory(join(runsDir, config.shiftId, "omega-memory.json")), analystModelRunner);
