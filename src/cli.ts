@@ -124,10 +124,12 @@ async function runShift(config: EpochShiftConfig, args: CliArgs, resume: boolean
       if (!checkpoint?.baseline) throw new Error("Baseline checkpoint disappeared");
       const activeRun = checkpoint.activeRun;
       const runId = activeRun?.runId ?? `run-${String(checkpoint.completedRunIds.length).padStart(3, "0")}`;
-      const baseSha = await git(["rev-parse", config.github.baseBranch]);
       const worktreeRoot = join(runsDir, config.shiftId, "worktrees");
       const worktreeDir = activeRun?.worktreeDir ?? join(worktreeRoot, runId);
       const branch = activeRun?.branch ?? `exp/${config.shiftId}/${runId}`;
+      const baseSha = activeRun
+        ? await git(["merge-base", "HEAD", config.github.baseBranch], worktreeDir)
+        : await git(["rev-parse", config.github.baseBranch]);
       if (!activeRun) await new WorktreeManager({ repositoryDir: process.cwd(), worktreeRoot }).create(runId, baseSha, branch);
       const receipts = await loadReceipts(config.shiftId, runsDir);
       const analystModelRunner = config.models.analyst === "tirion" ? createTirionModelRunner() : undefined;
