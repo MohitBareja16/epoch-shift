@@ -81,7 +81,7 @@ def train(data_dir: Path, output_dir: Path, seed: int, run_id: str) -> dict[str,
     for fold in range(5):
         train_indices = np.flatnonzero(np.asarray(fold_values) != fold)
         valid_indices = np.flatnonzero(np.asarray(fold_values) == fold)
-        model = make_pipeline(SimpleImputer(strategy="median"), HistGradientBoostingClassifier(max_iter=60, max_leaf_nodes=7, learning_rate=0.08, random_state=seed + fold))
+        model = make_pipeline(SimpleImputer(strategy="median"), HistGradientBoostingClassifier(max_iter=60, max_leaf_nodes=7, learning_rate=0.05, random_state=seed + fold))
         model.fit(predictors.iloc[train_indices], target[train_indices])
         risk = model.predict_proba(predictors.iloc[valid_indices])[:, 1]
         all_risks[valid_indices] = risk
@@ -90,7 +90,7 @@ def train(data_dir: Path, output_dir: Path, seed: int, run_id: str) -> dict[str,
         raise ValueError("Cross-validation did not produce a risk score for every row")
     cv_score = harrell_c_index(target, times, all_risks)
     assert_finite_scores(fold_scores + [cv_score])
-    full_model = make_pipeline(SimpleImputer(strategy="median"), HistGradientBoostingClassifier(max_iter=60, max_leaf_nodes=7, learning_rate=0.08, random_state=seed))
+    full_model = make_pipeline(SimpleImputer(strategy="median"), HistGradientBoostingClassifier(max_iter=60, max_leaf_nodes=7, learning_rate=0.05, random_state=seed))
     full_model.fit(predictors, target)
     train_score = harrell_c_index(target, times, full_model.predict_proba(predictors)[:, 1])
     metrics: dict[str, Any] = {
