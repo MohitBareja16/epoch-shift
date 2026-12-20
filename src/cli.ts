@@ -9,6 +9,7 @@ import { writeReceiptFile, type WorkflowServices } from "./crew/workflow.ts";
 import { Analyst, OmegaReceiptMemory } from "./crew/analyst.ts";
 import { Engineer } from "./crew/engineer.ts";
 import { MorningEditor } from "./crew/morning-editor.ts";
+import { createTirionModelRunner } from "./crew/tirion-model.ts";
 import { DurableWorkflow } from "./crew/workflow.ts";
 import { WorktreeManager } from "./worktree.ts";
 import { LocalRunner } from "./runners/local-runner.ts";
@@ -129,7 +130,8 @@ async function runShift(config: EpochShiftConfig, args: CliArgs, resume: boolean
       const branch = activeRun?.branch ?? `exp/${runId}`;
       if (!activeRun) await new WorktreeManager({ repositoryDir: process.cwd(), worktreeRoot }).create(runId, baseSha);
       const receipts = await loadReceipts(config.shiftId, runsDir);
-      const analyst = new Analyst(new OmegaReceiptMemory(join(runsDir, config.shiftId, "omega-memory.json")));
+      const analystModelRunner = config.models.analyst === "tirion" ? createTirionModelRunner() : undefined;
+      const analyst = new Analyst(new OmegaReceiptMemory(join(runsDir, config.shiftId, "omega-memory.json")), analystModelRunner);
       const engineer = new Engineer();
       const prClient = new GitHubDraftPullRequest();
       const services: WorkflowServices = {
@@ -183,8 +185,9 @@ async function status(shiftId: string): Promise<void> {
 
 async function report(config: EpochShiftConfig, args: CliArgs): Promise<void> {
   const stats = await summarizeReport(config.shiftId);
-  const editor = new MorningEditor();
-  const brief = await editor.write({ model: config.models.morningEditor, stats, offline: !args.flags.has("--online") });
+  const editorModelRunner = config.models.morningEditor === "tirion" ? createTirionModelRunner() : undefined;
+  const editor = new MorningEditor(editorModelRunner);
+  const brief = await editor.write({ model: config.models.morningEditor, stats, offline: !args.flags.has("--online") && config.models.morningEditor !== "tirion" });
   const result = await renderReport({ shiftId: config.shiftId, brief });
   console.log(`Wrote ${result.htmlPath} and ${result.markdownPath}${result.warnings.length ? `; warnings: ${result.warnings.join("; ")}` : ""}`);
 }

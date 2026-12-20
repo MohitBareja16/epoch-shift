@@ -1,10 +1,10 @@
 {
-  "shiftId": "night-local",
+  "shiftId": "night-kaggle-20261220",
   "projectName": "EpochShift",
   "runner": "kaggle",
   "metricName": "harrell_c_index",
   "metricDirection": "maximize",
-  "minDelta": 0.01,
+  "minDelta": 0.002,
   "seed": 42,
   "maxIterations": 20,
   "maxDurationHours": 7,
@@ -41,8 +41,8 @@
     "pollIntervalSeconds": 30
   },
   "models": {
-    "analyst": "openai:gpt-4o-mini",
-    "morningEditor": "openai:gpt-4o-mini",
+    "analyst": "tirion",
+    "morningEditor": "tirion",
     "tirionAccess": "workspace"
   }
 }
