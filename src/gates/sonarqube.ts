@@ -23,6 +23,10 @@ interface AnalysisSearchResponse {
   analyses?: Array<{ revision?: string }>;
 }
 
+interface PullRequestsListResponse {
+  pullRequests?: Array<{ key?: string; commit?: { sha?: string }; status?: { qualityGateStatus?: string } }>;
+}
+
 interface QualityGateResponse {
   projectStatus?: { status?: string; conditions?: Array<{ metricKey?: string; status?: string; actualValue?: string }> };
 }
@@ -52,8 +56,7 @@ export class SonarQubeGate {
     const issueFeedback: string[] = [];
     while (this.now() <= deadline) {
       try {
-        const analysis = await this.request<AnalysisSearchResponse>("project_analyses/search");
-        const exact = analysis.analyses?.find((item) => item.revision === this.options.commitSha);
+        const exact = await this.hasExactAnalysis();
         if (!exact) {
           if (this.now() >= deadline) return { result: this.gate("PENDING", ["Timed out waiting for analysis of the exact commit revision"]), retryFeedback: issueFeedback };
           await this.sleep(Math.min(this.options.pollIntervalMs ?? 15_000, deadline - this.now()));
@@ -91,12 +94,21 @@ export class SonarQubeGate {
     return { status, commitSha: this.options.commitSha, failedConditions: details, checkedAt: new Date(this.now()).toISOString(), dashboardUrl: dashboardUrl.toString() };
   }
 
+  private async hasExactAnalysis(): Promise<boolean> {
+    if (this.options.pullRequest) {
+      const response = await this.request<PullRequestsListResponse>("project_pull_requests/list");
+      return Boolean(response.pullRequests?.find((item) => item.key === this.options.pullRequest && item.commit?.sha === this.options.commitSha));
+    }
+    const analysis = await this.request<AnalysisSearchResponse>("project_analyses/search");
+    return Boolean(analysis.analyses?.find((item) => item.revision === this.options.commitSha));
+  }
+
   private async request<T>(endpoint: string, includeIssues = false): Promise<T> {
     const url = new URL(`/api/${endpoint}`, this.options.hostUrl);
     if (endpoint === "qualitygates/project_status") url.searchParams.set("projectKey", this.options.projectKey);
     else if (endpoint === "issues/search") url.searchParams.set("componentKeys", this.options.projectKey);
     else url.searchParams.set("project", this.options.projectKey);
-    if (this.options.pullRequest) url.searchParams.set("pullRequest", this.options.pullRequest);
+    if (this.options.pullRequest && endpoint !== "project_pull_requests/list") url.searchParams.set("pullRequest", this.options.pullRequest);
     if (this.options.branch) url.searchParams.set("branch", this.options.branch);
     if (includeIssues) {
       url.searchParams.set("resolved", "false");

@@ -161,7 +161,8 @@ export class DurableWorkflow {
   }
 
   private async finishBlocked(input: WorkflowInput, checkpoint: ShiftCheckpoint, active: NonNullable<ShiftCheckpoint["activeRun"]>, outcome: RunReceipt["outcome"], note: string, runsDir: string, verification?: VerificationResult | null, gate?: GateResult | null): Promise<WorkflowResult> {
-    if (active.attempt < (input.maxRevisionsPerRun ?? 1) && ["BLOCKED_SCOPE", "BLOCKED_INVALID_METRICS", "BLOCKED_GATE"].includes(outcome)) {
+    const canRetryGate = outcome !== "BLOCKED_GATE" || gate?.status === "ERROR";
+    if (active.attempt < (input.maxRevisionsPerRun ?? 1) && canRetryGate && ["BLOCKED_SCOPE", "BLOCKED_INVALID_METRICS", "BLOCKED_GATE"].includes(outcome)) {
       active.attempt += 1;
       active.lastFailureFeedback = note;
       active.runnerHandle = null;

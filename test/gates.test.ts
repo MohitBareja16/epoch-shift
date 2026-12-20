@@ -89,14 +89,14 @@ function jsonResponse(body: unknown): Response {
 
 test("SonarQube fails closed for wrong revision, unreachable network, ERROR, and pending timeout", async () => {
   let wrongClock = 100;
-  const wrongRevision = sonar(async () => jsonResponse({ analyses: [{ revision: "old" }] }), { now: () => wrongClock, sleep: async () => { wrongClock += 10; } });
+  const wrongRevision = sonar(async () => jsonResponse({ pullRequests: [{ key: "17", commit: { sha: "old" } }] }), { now: () => wrongClock, sleep: async () => { wrongClock += 10; } });
   assert.equal((await wrongRevision.check()).result.status, "PENDING");
   const unreachable = sonar(async () => { throw new Error("network down"); });
   assert.equal((await unreachable.check()).result.status, "UNREACHABLE");
-  const failing = sonar(async (input) => String(input).includes("project_analyses") ? jsonResponse({ analyses: [{ revision: "abc123" }] }) : jsonResponse({ projectStatus: { status: "ERROR" } }));
+  const failing = sonar(async (input) => String(input).includes("project_pull_requests") ? jsonResponse({ pullRequests: [{ key: "17", commit: { sha: "abc123" } }] }) : jsonResponse({ projectStatus: { status: "ERROR" } }));
   assert.equal((await failing.check()).result.status, "ERROR");
   let clock = 100;
-  const pending = sonar(async (input) => String(input).includes("project_analyses") ? jsonResponse({ analyses: [{ revision: "abc123" }] }) : jsonResponse({ projectStatus: { status: "PENDING" } }), { now: () => clock, sleep: async () => { clock += 10; } });
+  const pending = sonar(async (input) => String(input).includes("project_pull_requests") ? jsonResponse({ pullRequests: [{ key: "17", commit: { sha: "abc123" } }] }) : jsonResponse({ projectStatus: { status: "PENDING" } }), { now: () => clock, sleep: async () => { clock += 10; } });
   assert.equal((await pending.check()).result.status, "PENDING");
 });
 
@@ -107,9 +107,9 @@ test("SonarQube retries analysis discovery until the exact revision appears", as
   const check = sonar(async (input) => {
     const url = new URL(String(input));
     urls.push(url);
-    if (url.pathname.endsWith("project_analyses/search")) {
+    if (url.pathname.endsWith("project_pull_requests/list")) {
       analysisCalls += 1;
-      return jsonResponse({ analyses: analysisCalls < 2 ? [{ revision: "older" }] : [{ revision: "abc123" }] });
+      return jsonResponse({ pullRequests: [{ key: "17", commit: { sha: analysisCalls < 2 ? "older" : "abc123" } }] });
     }
     if (url.pathname.endsWith("qualitygates/project_status")) return jsonResponse({ projectStatus: { status: "OK" } });
     return jsonResponse({ issues: [] });
@@ -129,14 +129,14 @@ test("SonarQube exact revision and OK gate return issue feedback", async () => {
   const check = sonar(async (input) => {
     const url = String(input);
     urls.push(url);
-    if (url.includes("project_analyses")) return jsonResponse({ analyses: [{ revision: "abc123" }] });
+    if (url.includes("project_pull_requests")) return jsonResponse({ pullRequests: [{ key: "17", commit: { sha: "abc123" } }] });
     if (url.includes("qualitygates")) return jsonResponse({ projectStatus: { status: "OK" } });
     return jsonResponse({ issues: [{ component: "src/a.ts", line: 4, rule: "x", message: "review" }] });
   });
   const result = await check.check();
   assert.equal(result.result.status, "OK");
   assert.deepEqual(result.retryFeedback, ["src/a.ts:4:x:review"]);
-  assert.ok(urls.every((url) => url.includes("pullRequest=17")));
+  assert.ok(urls.filter((url) => !url.includes("project_pull_requests")).every((url) => url.includes("pullRequest=17")));
 });
 
 test("draft PR only pushes and creates a draft; worktree uses exp branch and guarded commit", async () => {
