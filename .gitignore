@@ -6,6 +6,8 @@ node_modules/
 dist/
 .epochshift-stage/
 runs/**/shift.lock
+runs/**/worktrees/
+runs/**/split.json
 target/data/
 __pycache__/
 *.pyc
