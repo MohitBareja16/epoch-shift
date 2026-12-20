@@ -33,19 +33,33 @@ test("Kaggle submit stages clean metadata and pushes with arguments", async () =
   try {
     const sourceRoot = await createSources(join(directory, "worktree"));
     const calls: string[][] = [];
-    const execute: CommandExecutor = async (_command, args) => { calls.push(args); return { stdout: "pushed", stderr: "" }; };
+    const execute: CommandExecutor = async (_command, args) => { calls.push(args); return { stdout: "Kernel pushed to https://www.kaggle.com/code/actual-owner/actual-kernel", stderr: "" }; };
     const runner = new KaggleRunner({ config: kaggleConfig(), sourceRoot, stageRoot: join(directory, "stage"), execFile: execute });
     const handle = await runner.submit({ runId: "run-1", worktreeDir: sourceRoot, artifactDir: join(directory, "out"), seed: 17 });
-    assert.equal(handle.kernelRef, "tester/epochshift-test");
+    assert.equal(handle.kernelRef, "actual-owner/actual-kernel");
     assert.deepEqual(calls[0].slice(0, 3), ["kernels", "push", "-p"]);
     const metadata = JSON.parse(await readFile(join(directory, "stage", "run-1", "kernel-metadata.json"), "utf8")) as Record<string, unknown>;
     assert.equal(metadata.is_private, true);
+    assert.equal(metadata.title, "epochshift-test-run-1");
     assert.deepEqual(metadata.competition_sources, ["novartis-breastcancer"]);
     assert.equal(JSON.stringify(metadata).includes("secret"), false);
     const launcher = await readFile(join(directory, "stage", "run-1", "launcher.py"), "utf8");
     assert.equal(launcher.includes("/kaggle/working"), true);
     assert.equal(launcher.includes("/kaggle/input/novartis-breastcancer"), true);
     assert.equal(launcher.includes("'--run-id', 'run-1'"), true);
+    const filesStart = launcher.indexOf("FILES = ") + "FILES = ".length;
+    const filesEnd = launcher.indexOf("\nwith tempfile", filesStart);
+    const bundled = JSON.parse(launcher.slice(filesStart, filesEnd)) as Record<string, string>;
+    assert.deepEqual(Object.keys(bundled).sort(), ["evaluate.py", "path_safety.py", "prepare_split.py", "synthetic_fixture.py", "train.py"]);
+    for (const encoded of Object.values(bundled)) assert.equal(Buffer.from(encoded, "base64").toString("utf8"), "# source\n");
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test("Kaggle rejects unsafe run IDs before staging", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "epochshift-kaggle-invalid-"));
+  try {
+    const runner = new KaggleRunner({ config: kaggleConfig(), stageRoot: join(directory, "stage"), execFile: async () => ({ stdout: "", stderr: "" }) });
+    await assert.rejects(runner.submit({ runId: "../escaped", worktreeDir: directory, artifactDir: join(directory, "out"), seed: 1 }), /unsafe/);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
@@ -77,6 +91,8 @@ test("Local submit, poll and reattach retain PID without a second spawn", async 
     const spawner: ProcessSpawner = (_command, args, options) => {
       spawns += 1;
       assert.equal(options.shell, false);
+      assert.equal(options.detached, true);
+      assert.equal(typeof options.stdio[1], "number");
       assert.ok(args.includes("--synthetic"));
       assert.deepEqual(args.slice(args.indexOf("--run-id"), args.indexOf("--run-id") + 2), ["--run-id", "run-2"]);
       return localProcess(987654321);

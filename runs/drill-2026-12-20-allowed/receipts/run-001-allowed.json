@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "shiftId": "drill-2026-12-20-allowed",
+  "runId": "run-001-allowed",
+  "attempt": 0,
+  "outcome": "BLOCKED_SCOPE",
+  "hypothesis": {
+    "id": "hyp-run-001-allowed",
+    "title": "LocalRunner rehearsal run-001-allowed",
+    "category": "regularization",
+    "rationale": "Exercise runner persistence and crash recovery with a synthetic fixture.",
+    "expectedDirection": "increase",
+    "plannedChange": "No code edit; exercise training and resume mechanics only.",
+    "targetFiles": [],
+    "fingerprint": "rehearsal-run-001-allowed"
+  },
+  "branch": "exp/run-001-allowed",
+  "commitSha": "3d4715dc89fcf1f5b9f74d8f36d0ef236b059210",
+  "changedFiles": [],
+  "runnerHandle": {
+    "runner": "local",
+    "runId": "run-001-allowed",
+    "submittedAt": "2026-12-20T14:25:30.785Z",
+    "artifactDir": "/home/mohitbareja/Desktop/nightshift/my-night-shift/runs/drill-2026-12-20-allowed/artifacts/run-001-allowed",
+    "pid": 296336
+  },
+  "metrics": {
+    "schemaVersion": 1,
+    "runId": "run-001-allowed",
+    "splitHash": "8ea7045b005731f93ec525a780e129e729e2d3fa54d3ee47c7fd12b9f5fec16c",
+    "seed": 42,
+    "metricName": "harrell_c_index",
+    "cvScore": 0.7585365853658537,
+    "trainScore": 0.7808943089430894,
+    "foldScores": [
+      0.7980769230769231,
+      0.7023809523809523,
+      0.7,
+      0.8292682926829268,
+      0.7340425531914894
+    ],
+    "durationSeconds": 0.39906916199834086,
+    "modelFamily": "HistGradientBoostingClassifier",
+    "featureCount": 3
+  },
+  "baselineScore": 0.7585365853658537,
+  "previousBestScore": 0.7585365853658537,
+  "deltaFromBest": 0,
+  "overfitGap": 0.022357723577235755,
+  "verifierErrors": [
+    "V1 scope check failed: changed=0, outOfScope=, frozen=",
+    "V6 improvement 0 is below minDelta 0.01"
+  ],
+  "sonarGate": {
+    "status": "SKIPPED",
+    "commitSha": "3d4715dc89fcf1f5b9f74d8f36d0ef236b059210",
+    "checkedAt": "2026-12-20T14:25:36.169Z"
+  },
+  "draftPrUrl": null,
+  "startedAt": "2026-12-20T14:25:30.785Z",
+  "finishedAt": "2026-12-20T14:25:36.169Z",
+  "durationSeconds": 0.39906916199834086,
+  "honestNote": "V1 scope check failed: changed=0, outOfScope=, frozen=; V6 improvement 0 is below minDelta 0.01"
+}

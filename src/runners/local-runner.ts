@@ -1,11 +1,11 @@
 import { spawn as nodeSpawn, type ChildProcess } from "node:child_process";
-import { createWriteStream } from "node:fs";
+import { closeSync, openSync } from "node:fs";
 import { mkdir, access } from "node:fs/promises";
 import { constants } from "node:fs";
 import { join } from "node:path";
 import type { RunHandle, RunStatusSnapshot, RunnerAdapter } from "./adapter.ts";
 
-export type ProcessSpawner = (command: string, args: string[], options: { cwd: string; shell: false; stdio: ["ignore", "pipe", "pipe"] }) => ChildProcess;
+export type ProcessSpawner = (command: string, args: string[], options: { cwd: string; shell: false; detached: true; stdio: ["ignore", number, number] }) => ChildProcess;
 
 export interface LocalRunnerOptions {
   pythonBin?: string;
@@ -41,16 +41,16 @@ export class LocalRunner implements RunnerAdapter {
   async submit(ctx: { runId: string; worktreeDir: string; artifactDir: string; seed: number }): Promise<RunHandle> {
     await mkdir(ctx.artifactDir, { recursive: true });
     const logPath = join(ctx.artifactDir, "train.log");
-    const log = createWriteStream(logPath, { flags: "a", mode: 0o600 });
+    const logFd = openSync(logPath, "a", 0o600);
     const args = [join(ctx.worktreeDir, "target", "train.py"), "--out", ctx.artifactDir, "--seed", String(ctx.seed), "--run-id", ctx.runId];
     if (this.options.synthetic) args.push("--synthetic", "--data-dir", join(ctx.artifactDir, "synthetic-data"));
-    const child = this.spawnProcess(this.options.pythonBin ?? "python3", args, { cwd: ctx.worktreeDir, shell: false, stdio: ["ignore", "pipe", "pipe"] });
-    child.stdout?.pipe(log, { end: false });
-    child.stderr?.pipe(log, { end: false });
-    child.once("close", () => { log.end(); });
-    child.once("error", () => { log.end(); });
+    let child: ChildProcess;
+    try {
+      child = this.spawnProcess(this.options.pythonBin ?? "python3", args, { cwd: ctx.worktreeDir, shell: false, detached: true, stdio: ["ignore", logFd, logFd] });
+    } finally {
+      closeSync(logFd);
+    }
     if (child.pid === undefined) {
-      log.end();
       throw new Error("Failed to start local training process: no PID returned");
     }
     return { runner: "local", runId: ctx.runId, submittedAt: new Date(this.now()).toISOString(), artifactDir: ctx.artifactDir, pid: child.pid };

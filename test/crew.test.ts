@@ -101,6 +101,8 @@ test("engineer sends bounded shell-free Tirion prompt with retry feedback", asyn
   await engineer.edit({ worktreeDir: "/tmp/worktree", hypothesis, allowedEditPaths: ["target/train.py"], frozenPaths: ["target/evaluate.py"], retryFeedback: "Fix the split hash mismatch", timeoutMs: 5000 });
   assert.equal(command, "tirion");
   assert.ok(args.includes("--access") && args.includes("workspace"));
+  assert.equal(args[args.indexOf("--format") + 1], "result-json");
+  assert.ok(args.includes("--ephemeral"));
   assert.ok(args[args.indexOf("-p") + 1].includes("Fix the split hash mismatch"));
 });
 

@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "shiftId": "drill-2026-12-20-allowed",
+  "runId": "run-000",
+  "attempt": 0,
+  "outcome": "BASELINE",
+  "hypothesis": null,
+  "branch": "main",
+  "commitSha": "3d4715dc89fcf1f5b9f74d8f36d0ef236b059210",
+  "changedFiles": [],
+  "runnerHandle": {
+    "runner": "local",
+    "runId": "run-000",
+    "submittedAt": "2026-12-20T14:25:28.445Z",
+    "artifactDir": "/home/mohitbareja/Desktop/nightshift/my-night-shift/runs/drill-2026-12-20-allowed/artifacts/run-000",
+    "pid": 296226
+  },
+  "metrics": {
+    "schemaVersion": 1,
+    "runId": "run-000",
+    "splitHash": "8ea7045b005731f93ec525a780e129e729e2d3fa54d3ee47c7fd12b9f5fec16c",
+    "seed": 42,
+    "metricName": "harrell_c_index",
+    "cvScore": 0.7585365853658537,
+    "trainScore": 0.7808943089430894,
+    "foldScores": [
+      0.7980769230769231,
+      0.7023809523809523,
+      0.7,
+      0.8292682926829268,
+      0.7340425531914894
+    ],
+    "durationSeconds": 0.2923468859989953,
+    "modelFamily": "HistGradientBoostingClassifier",
+    "featureCount": 3
+  },
+  "baselineScore": 0.7585365853658537,
+  "previousBestScore": 0.7585365853658537,
+  "deltaFromBest": 0,
+  "overfitGap": 0.022357723577235755,
+  "verifierErrors": [],
+  "sonarGate": {
+    "status": "SKIPPED",
+    "commitSha": "3d4715dc89fcf1f5b9f74d8f36d0ef236b059210",
+    "checkedAt": "2026-12-20T14:25:30.718Z"
+  },
+  "draftPrUrl": null,
+  "startedAt": "2026-12-20T14:25:28.445Z",
+  "finishedAt": "2026-12-20T14:25:30.718Z",
+  "durationSeconds": 0.2923468859989953,
+  "honestNote": "Real synthetic-data baseline from LocalRunner rehearsal."
+}

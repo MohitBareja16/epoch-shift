@@ -1,5 +1,5 @@
 import { execFile as nodeExecFile } from "node:child_process";
-import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { EpochShiftConfig } from "../types.ts";
 import type { RunHandle, RunStatusSnapshot, RunnerAdapter, RunnerState, CommandExecutor } from "./adapter.ts";
@@ -46,18 +46,21 @@ export class KaggleRunner implements RunnerAdapter {
   }
 
   async submit(ctx: { runId: string; worktreeDir: string; artifactDir: string; seed: number }): Promise<RunHandle> {
+    if (!/^[A-Za-z0-9._-]+$/.test(ctx.runId)) throw new Error("Kaggle runId contains unsafe characters");
     const stageDir = join(this.stageRoot, ctx.runId);
     await mkdir(stageDir, { recursive: true });
     if (!Number.isInteger(ctx.seed)) throw new Error("Kaggle run seed must be an integer");
     const competition = this.options.config.competitionSources[0];
     if (!competition || !/^[A-Za-z0-9._-]+$/.test(competition)) throw new Error("Kaggle competitionSources[0] must be a non-empty safe slug");
+    const files: Record<string, string> = {};
     for (const name of ["train.py", "evaluate.py", "prepare_split.py", "synthetic_fixture.py", "path_safety.py"]) {
-      await cp(join(ctx.worktreeDir, "target", name), join(stageDir, name));
+      const content = await readFile(join(ctx.worktreeDir, "target", name), "utf8");
+      files[name] = Buffer.from(content, "utf8").toString("base64");
     }
-    await writeFile(join(stageDir, "launcher.py"), this.launcher(ctx.seed, ctx.runId, competition), { encoding: "utf-8", mode: 0o600 });
+    await writeFile(join(stageDir, "launcher.py"), this.launcher(ctx.seed, ctx.runId, competition, files), { encoding: "utf-8", mode: 0o600 });
     const metadata = {
       id: `${this.options.config.username}/${this.options.config.kernelSlug}`,
-      title: `EpochShift ${ctx.runId}`,
+      title: `${this.options.config.kernelSlug}-${ctx.runId}`.toLowerCase(),
       code_file: "launcher.py",
       language: "python",
       kernel_type: "script",
@@ -68,9 +71,10 @@ export class KaggleRunner implements RunnerAdapter {
       dataset_sources: this.options.config.datasetSources,
     };
     await writeFile(join(stageDir, "kernel-metadata.json"), `${JSON.stringify(metadata, null, 2)}\n`, { encoding: "utf-8", mode: 0o600 });
-    const kernelRef = `${this.options.config.username}/${this.options.config.kernelSlug}`;
-    await this.execute("kaggle", ["kernels", "push", "-p", stageDir], { cwd: stageDir });
-    return { runner: "kaggle", runId: ctx.runId, submittedAt: new Date(this.now()).toISOString(), artifactDir: ctx.artifactDir, kernelRef };
+    const fallbackRef = `${this.options.config.username}/${this.options.config.kernelSlug}`;
+    const pushResult = await this.execute("kaggle", ["kernels", "push", "-p", stageDir], { cwd: stageDir });
+    const pushedRef = /code\/([A-Za-z0-9._-]+\/[A-Za-z0-9._-]+)/.exec(pushResult.stdout)?.[1];
+    return { runner: "kaggle", runId: ctx.runId, submittedAt: new Date(this.now()).toISOString(), artifactDir: ctx.artifactDir, kernelRef: pushedRef ?? fallbackRef };
   }
 
   async poll(handle: RunHandle): Promise<RunStatusSnapshot> {
@@ -108,14 +112,23 @@ export class KaggleRunner implements RunnerAdapter {
     return { state, message: message.trim(), checkedAt: new Date(this.now()).toISOString() };
   }
 
-  private launcher(seed: number, runId: string, competition: string): string {
+  private launcher(seed: number, runId: string, competition: string, files: Record<string, string>): string {
     return [
-      "from pathlib import Path",
+      "import base64",
       "import subprocess",
       "import sys",
-      "ROOT = Path(__file__).resolve().parent",
-      "sys.path.insert(0, str(ROOT))",
-      `subprocess.run([sys.executable, str(ROOT / 'train.py'), '--data-dir', '/kaggle/input/${competition}', '--out', '/kaggle/working', '--seed', '${seed}', '--run-id', '${runId}'], check=True)`,
+      "import tempfile",
+      "from pathlib import Path",
+      `FILES = ${JSON.stringify(files, null, 2)}`,
+      "with tempfile.TemporaryDirectory() as temporary_directory:",
+      "    root = Path(temporary_directory)",
+      "    for name, encoded in FILES.items():",
+      "        (root / name).write_bytes(base64.b64decode(encoded))",
+      "    candidates = sorted(Path('/kaggle/input').rglob('train.csv'))",
+      "    data_dir = candidates[0].parent if candidates else Path('/kaggle/input/" + competition + "')",
+      "    if not (data_dir / 'train.csv').is_file():",
+      "        print('Available under /kaggle/input:', [str(p) for p in sorted(Path('/kaggle/input').rglob('*'))][:40])",
+      `    subprocess.run([sys.executable, str(root / 'train.py'), '--data-dir', str(data_dir), '--out', '/kaggle/working', '--seed', '${seed}', '--run-id', '${runId}'], cwd=root, check=True)`,
       "",
     ].join("\n");
   }

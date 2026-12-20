@@ -49,7 +49,7 @@ export class Engineer {
       input.retryFeedback ? `Retry #1 failure feedback (address exactly): ${input.retryFeedback}` : "",
       "Do not run commands outside the supplied worktree. Do not change frozen or unlisted files.",
     ].filter(Boolean).join("\n");
-    const result = await this.execute(this.command, ["-C", input.worktreeDir, "-p", prompt, "--access", input.access ?? "workspace", "--format", "json"], { cwd: input.worktreeDir, timeout: input.timeoutMs ?? 120_000, shell: false });
+    const result = await this.execute(this.command, ["-C", input.worktreeDir, "-p", prompt, "--access", input.access ?? "workspace", "--format", "result-json", "--ephemeral"], { cwd: input.worktreeDir, timeout: input.timeoutMs ?? 120_000, shell: false });
     return { stdout: result.stdout, stderr: result.stderr, exitCode: 0 };
   }
 }

@@ -1,0 +1,8 @@
+{"runId":"run-000","role":"runner","event":"runner_submitted","step":"RUNNING","detail":{"runner":"local","rehearsal":true},"ts":"2026-12-20T14:25:28.446Z","shiftId":"drill-2026-12-20-allowed"}
+{"runId":"run-000","role":"system","event":"baseline_recorded","step":"RECEIPT_WRITTEN","detail":{"cvScore":0.7585365853658537,"splitHash":"8ea7045b005731f93ec525a780e129e729e2d3fa54d3ee47c7fd12b9f5fec16c"},"ts":"2026-12-20T14:25:30.724Z","shiftId":"drill-2026-12-20-allowed"}
+{"runId":"run-001-allowed","role":"runner","event":"runner_submitted","step":"RUNNING","detail":{"runner":"local","pid":296336,"rehearsal":true},"ts":"2026-12-20T14:25:30.785Z","shiftId":"drill-2026-12-20-allowed"}
+{"runId":"system","role":"system","event":"lock_recovered","step":"RUNNING","detail":{"previousPid":296113},"ts":"2026-12-20T14:25:36.137Z","shiftId":"drill-2026-12-20-allowed"}
+{"runId":"run-001-allowed","role":"runner","event":"runner_reattached","step":"RUNNING","detail":{"state":"completed","pid":296336},"ts":"2026-12-20T14:25:36.141Z","shiftId":"drill-2026-12-20-allowed"}
+{"runId":"run-001-allowed","role":"system","event":"receipt_written","step":"RECEIPT_WRITTEN","detail":{"outcome":"BLOCKED_SCOPE"},"ts":"2026-12-20T14:25:36.179Z","shiftId":"drill-2026-12-20-allowed"}
+{"runId":"run-002-allowed","role":"runner","event":"runner_submitted","step":"RUNNING","detail":{"runner":"local","pid":302758,"rehearsal":true},"ts":"2026-12-20T14:29:56.056Z","shiftId":"drill-2026-12-20-allowed"}
+{"runId":"run-002-allowed","role":"system","event":"receipt_written","step":"RECEIPT_WRITTEN","detail":{"outcome":"BLOCKED_SCOPE"},"ts":"2026-12-20T14:29:59.867Z","shiftId":"drill-2026-12-20-allowed"}

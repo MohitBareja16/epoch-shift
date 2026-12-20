@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "start": "tsx quickstart.ts",
-    "test": "node --test",
+    "test": "node --test test/*.test.ts",
     "shift:start": "tsx src/cli.ts start",
     "shift:resume": "tsx src/cli.ts resume",
     "shift:status": "tsx src/cli.ts status",

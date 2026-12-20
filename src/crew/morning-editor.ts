@@ -37,24 +37,40 @@ export function stripJsonFence(text: string): string {
 }
 
 function hasMetricLikeNumber(text: string): boolean {
-  for (let index = 0; index < text.length; index += 1) {
-    const first = text.charCodeAt(index);
-    if (first < 48 || first > 57) continue;
-    let end = index + 1;
-    while (end < text.length && text.charCodeAt(end) >= 48 && text.charCodeAt(end) <= 57) end += 1;
-    if (text[end] === "%") return true;
-    if (text[end] === "." && end + 1 < text.length) {
-      const next = text.charCodeAt(end + 1);
-      const before = index === 0 ? "" : text[index - 1] ?? "";
-      if (next >= 48 && next <= 57 && !isWordCharacter(before)) {
-        end += 1;
-        while (end < text.length && text.charCodeAt(end) >= 48 && text.charCodeAt(end) <= 57) end += 1;
-        if (end === text.length || !isWordCharacter(text[end] ?? "")) return true;
+  let index = 0;
+  let numberStarted = false;
+  let startsAtWordBoundary = false;
+  let decimalPending = false;
+  let fractionHasDigit = false;
+  let previousDigit = false;
+  while (index < text.length) {
+    const character = text[index] ?? "";
+    const code = text.charCodeAt(index);
+    const isDigit = code >= 48 && code <= 57;
+    if (isDigit) {
+      if (!numberStarted) {
+        const previous = index === 0 ? "" : text[index - 1] ?? "";
+        startsAtWordBoundary = !isWordCharacter(previous);
+        numberStarted = true;
       }
+      if (decimalPending) fractionHasDigit = true;
+      previousDigit = true;
+    } else if (character === "%" && previousDigit) {
+      return true;
+    } else if (character === "." && numberStarted && previousDigit && startsAtWordBoundary) {
+      decimalPending = true;
+      previousDigit = false;
+    } else {
+      if (decimalPending && fractionHasDigit && !isWordCharacter(character)) return true;
+      numberStarted = false;
+      startsAtWordBoundary = false;
+      decimalPending = false;
+      fractionHasDigit = false;
+      previousDigit = false;
     }
-    index = end - 1;
+    index += 1;
   }
-  return false;
+  return decimalPending && fractionHasDigit;
 }
 
 function isWordCharacter(character: string): boolean {

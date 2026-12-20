@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "shiftId": "drill-2026-12-20-allowed",
+  "startedAt": "2026-12-20T14:25:30.718Z",
+  "updatedAt": "2026-12-20T14:29:59.849Z",
+  "baseline": {
+    "score": 0.7585365853658537,
+    "splitHash": "8ea7045b005731f93ec525a780e129e729e2d3fa54d3ee47c7fd12b9f5fec16c",
+    "seed": 42,
+    "commitSha": "3d4715dc89fcf1f5b9f74d8f36d0ef236b059210"
+  },
+  "bestScore": 0.7585365853658537,
+  "bestRunId": "run-000",
+  "completedRunIds": [
+    "run-000",
+    "run-001-allowed",
+    "run-002-allowed"
+  ],
+  "seenHypothesisFingerprints": [],
+  "activeRun": null
+}
