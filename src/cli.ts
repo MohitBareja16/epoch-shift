@@ -17,7 +17,7 @@ import { KaggleRunner } from "./runners/kaggle-runner.ts";
 import { verifyRun } from "./gates/verifier.ts";
 import { GitHubDraftPullRequest, pullRequestText } from "./gates/github-pr.ts";
 import { SonarQubeGate } from "./gates/sonarqube.ts";
-import { renderReport, summarizeReport } from "./report/render.ts";
+import { renderReport, summarizeExperiments, summarizeReport } from "./report/render.ts";
 import type { EpochShiftConfig, GateResult, MetricPayload, RunReceipt, RunnerAdapter } from "./types.ts";
 
 interface CliArgs { command: string; options: Map<string, string>; flags: Set<string>; }
@@ -207,7 +207,7 @@ async function report(config: EpochShiftConfig, args: CliArgs): Promise<void> {
   }) : undefined;
   const editor = new MorningEditor(editorModelRunner);
   const offline = args.flags.has("--offline") || args.flags.has("--synthetic") || (!args.flags.has("--online") && config.models.morningEditor !== "tirion");
-  const editorInput = { model: config.models.morningEditor, stats };
+  const editorInput = { model: config.models.morningEditor, stats: { ...stats, experiments: await summarizeExperiments(config.shiftId) } };
   const brief = await editor.write({ ...editorInput, offline }).catch((error: unknown) => {
     console.error(`Morning Editor failed, using the offline brief: ${error instanceof Error ? error.message : String(error)}`);
     return editor.write({ ...editorInput, offline: true });

@@ -48,6 +48,12 @@ npm run shift:status
 npm run shift:report
 ```
 
+Preview the Morning Report with clearly labelled demo data, written outside `runs/`:
+
+```bash
+npm run report:demo
+```
+
 Run a two-iteration synthetic-data LocalRunner rehearsal, including a controller kill/resume drill:
 
 ```bash

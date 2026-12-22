@@ -101,7 +101,12 @@ export class MorningEditor {
     const result = await this.runModel({
       name: "EpochShift Morning Editor",
       model,
-      instructions: "Write a concise narrative and next-night queue using the supplied precomputed report stats. Return only JSON with narrative:string and nextNightQueue:string[]. Do not calculate, change, invent, or restate numeric values; the renderer owns every number.",
+      instructions: [
+        "You brief a machine-learning engineer who has just woken up. Use only the supplied stats and experiments.",
+        "narrative: three to five short plain sentences saying which ideas worked, which did not and the likely reason, and any pattern worth following. Name the ideas in words, not status codes. State the direction of a change (raised, lowered, added) only as its idea or reasonForTrying gives it, and call an explanation likely, not proven.",
+        "nextNightQueue: two or three specific, untested experiments, each one sentence, based on what happened.",
+        "Return only JSON with narrative:string and nextNightQueue:string[]. Do not write decimals or percentages; the report shows every number, and text containing them is rejected.",
+      ].join(" "),
     }, JSON.stringify(stats));
     const content = typeof result.content === "string" ? result.content : JSON.stringify(result.content);
     return parseMorningBrief(content);

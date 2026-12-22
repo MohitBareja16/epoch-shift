@@ -25,14 +25,14 @@ async function withTemp(callback: (directory: string) => Promise<void>): Promise
   try { await callback(directory); } finally { await rm(directory, { recursive: true, force: true }); }
 }
 
-test("charts gracefully render no-run and single-run cases with SVG titles", () => {
+test("charts gracefully render no-run and single-run cases with descriptions", () => {
   assert.match(cvProgressionChart([], null), /No experiment runs recorded/);
   assert.match(trainValidationGapChart([]), /No experiment runs recorded/);
   assert.match(shiftTimelineChart([]), /No timeline events recorded/);
   const one = receipt("run-000", "BASELINE", 0.65);
-  assert.match(cvProgressionChart([one], 0.65), /<title>run-000/);
-  assert.match(trainValidationGapChart([one]), /Train vs\. Validation Gap/);
-  assert.match(shiftTimelineChart([{ label: "run-000", startedAt: one.startedAt, finishedAt: one.finishedAt, outcome: one.outcome }]), /run-000/);
+  assert.match(cvProgressionChart([one], 0.65), /title="run-000: Starting model/);
+  assert.match(trainValidationGapChart([one]), /Train vs\. validation gap/);
+  assert.match(shiftTimelineChart([{ label: "run-000", startedAt: one.startedAt, finishedAt: one.finishedAt, outcome: one.outcome }]), /title="run-000: Baseline/);
 });
 
 test("charts render all-failed and mixed outcome statuses", () => {
@@ -41,9 +41,9 @@ test("charts render all-failed and mixed outcome statuses", () => {
   assert.match(trainValidationGapChart(failed), /No valid train\/validation pairs recorded/);
   const mixed = [receipt("run-001", "READY_FOR_REVIEW", 0.8), receipt("run-002", "DISCARDED_NO_GAIN", 0.7), receipt("run-003", "BLOCKED_RUNNER", null)];
   const chart = cvProgressionChart(mixed, 0.65);
-  assert.match(chart, /#35d07f/);
-  assert.match(chart, /#8b93a7/);
-  assert.match(chart, /#f06b6b/);
+  assert.match(chart, /point accepted/);
+  assert.match(chart, /point no-gain/);
+  assert.match(chart, /point blocked/);
   assert.match(chart, /stroke-dasharray/);
 });
 
@@ -60,13 +60,13 @@ test("renderer writes self-contained dark HTML and Markdown including corrupt re
   const result = await renderReport({ shiftId: "report-test", runsDir: directory, brief: { narrative: "A concise account.", nextNightQueue: ["Review the blocked evidence", "Test one regularization change"] } });
   const html = await readFile(result.htmlPath, "utf8");
   const markdown = await readFile(result.markdownPath, "utf8");
-  assert.match(html, /Needs You Today/);
-  assert.match(html, /Experiment Leaderboard/);
-  assert.match(html, /What Went Wrong/);
+  assert.match(html, /Needs you today/);
+  assert.match(html, /Experiment leaderboard/);
+  assert.match(html, /what went wrong/);
   assert.match(html, /MISSING\/CORRUPT RECEIPT/);
-  assert.match(html, /Crash Recovery &amp; Audit Integrity/);
+  assert.match(html, /Crash recovery and audit integrity/);
   assert.doesNotMatch(html, /<script|https?:\/\/.*(?:cdn|unpkg)/i);
-  assert.match(markdown, /What Went Wrong/);
+  assert.match(markdown, /What went wrong/);
   assert.match(markdown, /MISSING\/CORRUPT RECEIPT/);
   assert.equal(result.stats.recoveries, 1);
   assert.equal(result.stats.duplicateTirionRunIds.length, 0);
@@ -113,6 +113,27 @@ test("empty report explicitly records zero failures and baseline/dashboard secti
   const result = await renderReport({ shiftId: "empty", runsDir: directory });
   const html = await readFile(result.htmlPath, "utf8");
   assert.match(html, /0 failures recorded — verify logs for completeness\./);
-  assert.match(html, /Best CV Score/);
-  assert.match(html, /Next Night's Queue/);
+  assert.match(html, /Best CV score/);
+  assert.match(html, /Next night's queue/);
+}));
+
+test("report explains results in plain words, lists every failure, and escapes model text", async () => withTemp(async (directory) => {
+  const receiptDir = join(directory, "report-test", "receipts");
+  await mkdir(receiptDir, { recursive: true });
+  const accepted = receipt("run-001", "READY_FOR_REVIEW", 0.7);
+  const second = { ...receipt("run-002", "READY_FOR_REVIEW", 0.72), baseRunId: "run-001", deltaFromBest: 0.02, draftPrUrl: "javascript:alert(1)" };
+  const noGain = { ...receipt("run-003", "DISCARDED_NO_GAIN", 0.721), deltaFromBest: 0.001, verifierErrors: ["V6 improvement 0.001 is below minDelta 0.002"] };
+  const gate = { ...receipt("run-004", "BLOCKED_GATE", 0.73), deltaFromBest: 0.01, sonarGate: { status: "ERROR" as const, commitSha: "sha", checkedAt: "2026-12-21T00:00:00.000Z", failedConditions: ["SonarQube quality gate is ERROR", "target/train.py:9: fix me"] } };
+  if (gate.hypothesis) gate.hypothesis = { ...gate.hypothesis, title: "<img src=x>" };
+  const entries = [receipt("run-000", "BASELINE", 0.65), accepted, second, noGain, gate];
+  for (const [index, entry] of entries.entries()) await writeFile(join(receiptDir, `${entry.runId}.json`), JSON.stringify({ ...entry, startedAt: `2026-12-21T0${index}:00:00.000Z` }), "utf8");
+  const { htmlPath } = await renderReport({ shiftId: "report-test", runsDir: directory });
+  const html = await readFile(htmlPath, "utf8");
+  assert.match(html, /<h1>The model improved from 0\.6500 to 0\.7200<\/h1>/);
+  assert.match(html, /4 experiments: 2 accepted, 1 without a gain, 1 blocked/);
+  assert.match(html, /Gained only 0\.0010; it needed at least 0\.002\./);
+  assert.match(html, /SonarQube rejected the code: target\/train\.py:9: fix me\./);
+  assert.match(html, /It would have gained \+0\.0100/);
+  assert.match(html, /all 2 accepted changes/);
+  assert.doesNotMatch(html, /<img src=x>|href="javascript:|BLOCKED_GATE|READY_FOR_REVIEW|Demo data/);
 }));

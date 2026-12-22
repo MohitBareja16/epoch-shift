@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -76,6 +77,20 @@ class FrozenScorerTest(unittest.TestCase):
             self.assertEqual(official["scoredBy"], "target/score.py")
             for key in ("cvScore", "foldScores", "splitHash", "trainScore", "runId"):
                 self.assertEqual(official[key], reported[key])
+
+    def test_failing_trainer_produces_no_official_metrics(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            scripts = base / "target"
+            shutil.copytree(TARGET, scripts, ignore=shutil.ignore_patterns("__pycache__", "data*"))
+            (scripts / "train.py").write_text("raise SystemExit(3)\n", encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, str(scripts / "run_experiment.py"), "--data-dir", str(base / "data"), "--out", str(base / "out"), "--seed", "42", "--run-id", "run-test", "--synthetic"],
+                check=False, capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("exit code 3", result.stderr)
+            self.assertFalse((base / "out" / "metrics.json").exists())
 
     def test_inflated_score_and_incomplete_predictions_are_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

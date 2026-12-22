@@ -2,16 +2,29 @@
 from __future__ import annotations
 
 import argparse
+import multiprocessing
 import os
-import subprocess
-import sys
 from pathlib import Path
 
 from path_safety import safe_output_path
 from score import FrozenScorer
 from synthetic_fixture import create_synthetic_fixture
 
-TRAINER = Path(__file__).resolve().parent / "train.py"
+
+def run_trainer(data_dir: Path, output_dir: Path, seed: int, run_id: str) -> None:
+    """Import and call the editable trainer; runs only inside the child process."""
+    from train import train
+
+    train(data_dir, output_dir, seed, run_id)
+
+
+def train_in_child_process(data_dir: Path, output_dir: Path, seed: int, run_id: str) -> None:
+    """Keep candidate code out of the scorer's process, without building a command line."""
+    child = multiprocessing.get_context("spawn").Process(target=run_trainer, args=(data_dir, output_dir, seed, run_id))
+    child.start()
+    child.join()
+    if child.exitcode != 0:
+        raise RuntimeError(f"train.py failed with exit code {child.exitcode}")
 
 
 def resolve_data_dir(requested: Path | None) -> Path:
@@ -40,10 +53,7 @@ def main() -> None:
     candidate_dir.mkdir(parents=True, exist_ok=True)
     # Labels, folds, and scoring code are loaded before any candidate code can run.
     scorer = FrozenScorer(data_dir, args.seed)
-    subprocess.run(
-        [sys.executable, str(TRAINER), "--data-dir", str(data_dir), "--out", str(candidate_dir), "--seed", str(args.seed), "--run-id", args.run_id],
-        check=True,
-    )
+    train_in_child_process(data_dir, candidate_dir, args.seed, args.run_id)
     scorer.score(candidate_dir, output_dir, args.run_id)
 
 
