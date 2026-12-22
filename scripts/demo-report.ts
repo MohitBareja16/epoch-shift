@@ -6,6 +6,8 @@ import type { MorningBrief } from "../src/crew/morning-editor.ts";
 import type { ExperimentHypothesis, GateResult, RunOutcome, RunReceipt } from "../src/types.ts";
 
 const SHIFT = "demo-night";
+/** Fixed, beside the repository, so demo data can never land in runs/. */
+const OUTPUT = resolve("..", "demo-report-preview");
 const START = new Date(2026, 11, 21, 23, 40).getTime();
 const MIN_DELTA = 0.002;
 const BASE_FOLDS = [0.6013, 0.5653, 0.6686, 0.5866, 0.6323];
@@ -49,8 +51,7 @@ function iso(time: number): string {
 }
 
 async function main(): Promise<void> {
-  const output = resolve(process.argv[2] ?? join("..", "demo-report-preview"));
-  if (output === resolve("runs")) throw new Error("Demo data must not be written to runs/");
+  const output = OUTPUT;
   const shiftDir = join(output, SHIFT);
   await mkdir(join(shiftDir, "receipts"), { recursive: true });
   const events: Array<Record<string, unknown>> = [];
