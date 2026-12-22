@@ -17,7 +17,7 @@ function kaggleConfig() {
 async function createSources(root: string): Promise<string> {
   const target = join(root, "target");
   await mkdir(target, { recursive: true });
-  for (const file of ["train.py", "evaluate.py", "prepare_split.py", "synthetic_fixture.py", "path_safety.py"]) await writeFile(join(target, file), "# source\n", "utf8");
+  for (const file of ["run_experiment.py", "score.py", "train.py", "evaluate.py", "prepare_split.py", "synthetic_fixture.py", "path_safety.py"]) await writeFile(join(target, file), "# source\n", "utf8");
   return root;
 }
 
@@ -52,7 +52,7 @@ test("Kaggle submit stages clean metadata and pushes with arguments", async () =
     const filesStart = launcher.indexOf("FILES = ") + "FILES = ".length;
     const filesEnd = launcher.indexOf("\nwith tempfile", filesStart);
     const bundled = JSON.parse(launcher.slice(filesStart, filesEnd)) as Record<string, string>;
-    assert.deepEqual(Object.keys(bundled).sort(), ["evaluate.py", "path_safety.py", "prepare_split.py", "synthetic_fixture.py", "train.py"]);
+    assert.deepEqual(Object.keys(bundled).sort(), ["evaluate.py", "path_safety.py", "prepare_split.py", "run_experiment.py", "score.py", "synthetic_fixture.py", "train.py"]);
     for (const encoded of Object.values(bundled)) assert.equal(Buffer.from(encoded, "base64").toString("utf8"), "# source\n");
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
@@ -93,10 +93,11 @@ test("Kaggle reattach polls saved kernel without pushing; poll handles errors an
   let now = 1_000_000;
   const calls: string[][] = [];
   let failPoll = false;
+  let remote = "KernelWorkerStatus.RUNNING";
   const execute: CommandExecutor = async (_command, args) => {
     calls.push(args);
     if (failPoll) throw new Error("Kaggle unavailable");
-    return { stdout: "KernelWorkerStatus.RUNNING", stderr: "" };
+    return { stdout: remote, stderr: "" };
   };
   const runner = new KaggleRunner({ config: kaggleConfig(), pollTimeoutSeconds: 5, execFile: execute, now: () => now });
   const handle: RunHandle = { runner: "kaggle", runId: "run-1", submittedAt: new Date(now).toISOString(), artifactDir: "/tmp/output", kernelRef: "tester/epochshift-test" };
@@ -112,7 +113,9 @@ test("Kaggle reattach polls saved kernel without pushing; poll handles errors an
   failPoll = false;
   now += 5000;
   assert.equal((await runner.poll(handle)).state, "timed_out");
-  assert.equal(calls.length, 11);
+  remote = "KernelWorkerStatus.COMPLETE";
+  assert.equal((await runner.reattach(handle)).state, "completed");
+  assert.equal(calls.length, 13);
 });
 
 test("Local submit, poll and reattach retain PID without a second spawn", async () => {

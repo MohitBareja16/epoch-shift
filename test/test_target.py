@@ -17,6 +17,7 @@ sys.path.insert(0, str(TARGET))
 
 from evaluate import harrell_c_index, verify_split_hash
 from prepare_split import prepare
+from score import FrozenScorer
 from train import load_dataset
 
 
@@ -56,6 +57,40 @@ class TargetSanityTest(unittest.TestCase):
             self.assertEqual(len(metrics["foldScores"]), 5)
             self.assertTrue(np.isfinite(metrics["cvScore"]))
             verify_split_hash(metrics_path, first["split_hash"])
+
+
+class FrozenScorerTest(unittest.TestCase):
+    def run_experiment(self, base: Path) -> Path:
+        output = base / "out"
+        subprocess.run(
+            [sys.executable, str(TARGET / "run_experiment.py"), "--data-dir", str(base / "data"), "--out", str(output), "--seed", "42", "--run-id", "run-test", "--synthetic"],
+            check=True, capture_output=True, text=True, encoding="utf-8",
+        )
+        return output
+
+    def test_independent_score_matches_an_honest_trainer(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            output = self.run_experiment(Path(temporary))
+            official = json.loads((output / "metrics.json").read_text(encoding="utf-8"))
+            reported = json.loads((output / "candidate" / "metrics.json").read_text(encoding="utf-8"))
+            self.assertEqual(official["scoredBy"], "target/score.py")
+            for key in ("cvScore", "foldScores", "splitHash", "trainScore", "runId"):
+                self.assertEqual(official[key], reported[key])
+
+    def test_inflated_score_and_incomplete_predictions_are_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            output = self.run_experiment(base)
+            candidate = output / "candidate"
+            scorer = FrozenScorer(base / "data", 42)
+            reported = json.loads((candidate / "metrics.json").read_text(encoding="utf-8"))
+            (candidate / "metrics.json").write_text(json.dumps({**reported, "cvScore": 0.99}), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "does not match recomputed"):
+                scorer.score(candidate, output, "run-test")
+            predictions = pd.read_csv(candidate / "oof.csv")
+            predictions.iloc[1:].to_csv(candidate / "oof.csv", index=False)
+            with self.assertRaisesRegex(ValueError, "exactly once"):
+                scorer.score(candidate, output, "run-test")
 
 
 def prepare_from_cli(data_dir: Path) -> dict[str, object]:

@@ -22,7 +22,7 @@ export interface EngineerResult {
 
 function defaultTirion(command: string, args: string[], options: { cwd: string; timeout: number; shell: false }): Promise<CommandResult> {
   return new Promise((resolve, reject) => {
-    nodeExecFile(command, args, { cwd: options.cwd, timeout: options.timeout, shell: false, encoding: "utf8" }, (error, stdout, stderr) => {
+    nodeExecFile(command, args, { cwd: options.cwd, timeout: options.timeout, shell: false, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 }, (error, stdout, stderr) => {
       if (error) reject(new Error(`Tirion failed: ${stderr || error.message}`));
       else resolve({ stdout, stderr });
     });
@@ -48,6 +48,8 @@ export class Engineer {
       `Allowed edit paths: ${input.allowedEditPaths.join(", ")}`,
       `Frozen paths: ${input.frozenPaths.join(", ")}`,
       input.retryFeedback ? `Retry #1 failure feedback (address exactly): ${input.retryFeedback}` : "",
+      "Keep the metrics.json fields and write oof.csv (USUBJID, risk) with one out-of-fold prediction per training subject; a frozen scorer recomputes the score from it.",
+      "Never use PROGRESS or PROGRESSDAY as predictors, and never fit a model, encoder, or imputer on the fold being predicted.",
       "Do not run commands outside the supplied worktree. Do not change frozen or unlisted files.",
     ].filter(Boolean).join("\n");
     const absoluteWorktree = resolve(input.worktreeDir);

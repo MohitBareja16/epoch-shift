@@ -1,5 +1,5 @@
 import { execFile as nodeExecFile } from "node:child_process";
-import { rm } from "node:fs/promises";
+import { realpath, rm } from "node:fs/promises";
 import { join } from "node:path";
 
 export type GitExecutor = (args: string[], cwd: string) => Promise<string>;
@@ -11,6 +11,19 @@ function defaultGit(args: string[], cwd: string): Promise<string> {
       else resolve(stdout.trim());
     });
   });
+}
+
+/** Refuse to run a mutating git command unless `directory` is itself a worktree root, not a folder inside the main repo. */
+export async function assertWorktreeRoot(directory: string, git: GitExecutor = defaultGit): Promise<void> {
+  const top = await git(["rev-parse", "--show-toplevel"], directory);
+  if (await realpath(top) !== await realpath(directory)) throw new Error(`'${directory}' is not an isolated worktree root`);
+}
+
+/** Drop uncommitted or half-finished edits so every attempt starts from a known commit. */
+export async function resetWorktree(directory: string, commitSha: string, git: GitExecutor = defaultGit): Promise<void> {
+  await assertWorktreeRoot(directory, git);
+  await git(["reset", "--hard", commitSha], directory);
+  await git(["clean", "-fd"], directory);
 }
 
 export interface WorktreeOptions {

@@ -35,6 +35,9 @@ interface IssueSearchResponse {
   issues?: Array<{ message?: string; component?: string; line?: number; rule?: string }>;
 }
 
+const MAX_CONSECUTIVE_ERRORS = 5;
+const REQUEST_TIMEOUT_MS = 30_000;
+
 export class SonarQubeGate {
   private readonly fetcher: typeof fetch;
   private readonly now: () => number;
@@ -54,9 +57,11 @@ export class SonarQubeGate {
     const started = this.now();
     const deadline = started + (this.options.timeoutMs ?? 300_000);
     const issueFeedback: string[] = [];
+    let consecutiveErrors = 0;
     while (this.now() <= deadline) {
       try {
         const exact = await this.hasExactAnalysis();
+        consecutiveErrors = 0;
         if (!exact) {
           if (this.now() >= deadline) return { result: this.gate("PENDING", ["Timed out waiting for analysis of the exact commit revision"]), retryFeedback: issueFeedback };
           await this.sleep(Math.min(this.options.pollIntervalMs ?? 15_000, deadline - this.now()));
@@ -83,6 +88,12 @@ export class SonarQubeGate {
         if (this.now() >= deadline) return { result: this.gate("PENDING", ["SonarQube quality gate timed out while pending"]), retryFeedback: issueFeedback };
         await this.sleep(Math.min(this.options.pollIntervalMs ?? 15_000, deadline - this.now()));
       } catch (error) {
+        consecutiveErrors += 1;
+        issueFeedback.length = 0;
+        if (consecutiveErrors < MAX_CONSECUTIVE_ERRORS && this.now() < deadline) {
+          await this.sleep(Math.min(this.options.pollIntervalMs ?? 15_000, deadline - this.now()));
+          continue;
+        }
         return { result: this.gate("UNREACHABLE", [error instanceof Error ? error.message : String(error)]), retryFeedback: issueFeedback };
       }
     }
@@ -118,7 +129,7 @@ export class SonarQubeGate {
       url.searchParams.set("ps", "20");
     }
     const headers: HeadersInit = this.options.token ? { Authorization: `Bearer ${this.options.token}` } : {};
-    const response = await this.fetcher(url, { headers });
+    const response = await this.fetcher(url, { headers, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
     if (!response.ok) throw new Error(`SonarQube ${endpoint} returned HTTP ${response.status}`);
     return response.json() as Promise<T>;
   }

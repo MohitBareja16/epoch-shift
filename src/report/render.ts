@@ -104,8 +104,11 @@ function toStats(shiftId: string, receipts: RunReceipt[], events: EventRecord[])
   const finish = sorted[sorted.length - 1]?.finishedAt ?? events[events.length - 1]?.ts ?? null;
   const startMs = start ? Date.parse(start) : Number.NaN;
   const finishMs = finish ? Date.parse(finish) : Number.NaN;
-  const best = receipts.filter((receipt) => receipt.metrics && Number.isFinite(receipt.metrics.cvScore)).sort((a, b) => (b.metrics?.cvScore ?? 0) - (a.metrics?.cvScore ?? 0))[0];
   const baseline = receipts.find((receipt) => receipt.outcome === "BASELINE");
+  // Each accepted run beat the previous best, so the latest accepted run is the best one.
+  const best = sorted.filter((receipt) => receipt.outcome === "READY_FOR_REVIEW").at(-1) ?? baseline;
+  const baselineScore = baseline?.metrics?.cvScore ?? receipts[0]?.baselineScore ?? null;
+  const bestScore = best?.metrics?.cvScore ?? null;
   const ready = receipts.filter((receipt) => receipt.outcome === "READY_FOR_REVIEW").length;
   const discarded = receipts.filter((receipt) => receipt.outcome === "DISCARDED_NO_GAIN").length;
   const blocked = receipts.filter((receipt) => receipt.outcome.startsWith("BLOCKED_")).length;
@@ -125,9 +128,9 @@ function toStats(shiftId: string, receipts: RunReceipt[], events: EventRecord[])
     shiftId, startedAt: start, finishedAt: finish,
     totalHours: Number.isFinite(startMs) && Number.isFinite(finishMs) ? Math.max(0, (finishMs - startMs) / 3_600_000) : 0,
     runner: receipts.find((receipt) => receipt.runnerHandle)?.runnerHandle?.runner === "kaggle" ? "KaggleRunner" : "LocalRunner",
-    baselineScore: baseline?.metrics?.cvScore ?? (receipts[0]?.baselineScore ?? null),
-    bestScore: best?.metrics?.cvScore ?? null,
-    bestDelta: best?.deltaFromBest ?? null,
+    baselineScore,
+    bestScore,
+    bestDelta: bestScore === null || baselineScore === null ? null : bestScore - baselineScore,
     ready, discarded, blocked, gatePassed, gateBlocked,
     recoveries: events.filter((event) => event.event === "lock_recovered").length,
     events: events.length,
@@ -136,14 +139,55 @@ function toStats(shiftId: string, receipts: RunReceipt[], events: EventRecord[])
   };
 }
 
-function rowHtml(row: ReceiptRow): string {
-  if (!row.receipt) return `<tr class="warning"><td colspan="10">${escapeHtml(row.file)} — MISSING/CORRUPT RECEIPT</td></tr>`;
+/** Count folds that scored higher than the run this candidate was built on. */
+function foldsHigher(receipt: RunReceipt, receipts: RunReceipt[]): string {
+  if (receipt.outcome === "BASELINE") return "—";
+  const base = receipts.find((entry) => entry.runId === (receipt.baseRunId ?? "run-000"))?.metrics?.foldScores;
+  const folds = receipt.metrics?.foldScores;
+  if (!base || !folds || base.length !== folds.length) return "—";
+  return `${folds.filter((score, index) => score > (base[index] ?? score)).length}/${folds.length}`;
+}
+
+function needsYouItems(receipts: RunReceipt[], brief: MorningBrief): string[] {
+  const ready = receipts.filter((receipt) => receipt.outcome === "READY_FOR_REVIEW" && receipt.draftPrUrl).at(-1);
+  const blocked = receipts.find((receipt) => receipt.outcome.startsWith("BLOCKED_"));
+  return [
+    ...(ready ? [`Review draft PR ${ready.draftPrUrl} (${ready.runId}, CV ${formatNumber(ready.metrics?.cvScore ?? null)}).`] : []),
+    ...(blocked ? [`Inspect ${blocked.runId}: ${blocked.honestNote}`] : []),
+    ...brief.nextNightQueue,
+  ].slice(0, 3);
+}
+
+function selectionCaveat(receipts: RunReceipt[]): string {
+  const scored = receipts.filter((receipt) => receipt.outcome !== "BASELINE" && receipt.metrics).length;
+  return scored === 0 ? "" : `${scored} scored candidate(s) were compared on the same folds, so the best CV score is likely optimistic. Confirm it with another seed before merging.`;
+}
+
+/** One bar per run, from its first to its last event, plus a bar for each crash takeover. */
+function runTimeline(events: EventRecord[], receipts: RunReceipt[]): TimelineEntry[] {
+  const spans = new Map<string, { first: string; last: string }>();
+  const takeovers: TimelineEntry[] = [];
+  let previous: string | null = null;
+  for (const event of events) {
+    if (typeof event.ts !== "string" || !Number.isFinite(Date.parse(event.ts))) continue;
+    if (event.event === "lock_recovered") takeovers.push({ label: "crash gap", startedAt: previous ?? event.ts, finishedAt: event.ts, outcome: "CRASH_RECOVERED" });
+    else if (event.runId && event.runId !== "system") spans.set(event.runId, { first: spans.get(event.runId)?.first ?? event.ts, last: event.ts });
+    previous = event.ts;
+  }
+  const outcomes = new Map<string, string>(receipts.map((receipt) => [receipt.runId, receipt.outcome]));
+  const runs = [...spans].map(([runId, span]) => ({ label: runId, startedAt: span.first, finishedAt: span.last, outcome: outcomes.get(runId) ?? "IN_PROGRESS" }));
+  if (runs.length === 0) runs.push(...receipts.map((receipt) => ({ label: receipt.runId, startedAt: receipt.startedAt, finishedAt: receipt.finishedAt, outcome: receipt.outcome })));
+  return [...runs, ...takeovers].sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+}
+
+function rowHtml(row: ReceiptRow, receipts: RunReceipt[]): string {
+  if (!row.receipt) return `<tr class="warning"><td colspan="11">${escapeHtml(row.file)} — MISSING/CORRUPT RECEIPT</td></tr>`;
   const receipt = row.receipt;
   const hypothesis = receipt.hypothesis?.title ?? (receipt.outcome === "BASELINE" ? "Baseline" : "—");
   const score = receipt.metrics?.cvScore ?? null;
   const pr = receipt.draftPrUrl ? `<a href="${escapeHtml(receipt.draftPrUrl)}">PR</a>` : "—";
   const receiptLink = `receipts/${encodeURIComponent(row.file)}`;
-  return `<tr><td>${escapeHtml(receipt.runId)}</td><td>${escapeHtml(hypothesis)}</td><td>${escapeHtml(receipt.runnerHandle?.runner ?? "—")}</td><td>${formatNumber(score)}</td><td>${formatNumber(receipt.deltaFromBest)}</td><td>${formatNumber(receipt.overfitGap)}</td><td>${receipt.durationSeconds.toFixed(1)}s</td><td>${escapeHtml(receipt.sonarGate?.status ?? "—")}</td><td class="${receipt.outcome === "READY_FOR_REVIEW" ? "ready" : receipt.outcome.startsWith("BLOCKED_") ? "blocked" : "other"}">${escapeHtml(receipt.outcome)}</td><td><a href="${receiptLink}">Receipt</a> · ${pr}</td></tr>`;
+  return `<tr><td>${escapeHtml(receipt.runId)}</td><td>${escapeHtml(hypothesis)}</td><td>${escapeHtml(receipt.runnerHandle?.runner ?? "—")}</td><td>${formatNumber(score)}</td><td>${formatNumber(receipt.deltaFromBest)}</td><td>${foldsHigher(receipt, receipts)}</td><td>${formatNumber(receipt.overfitGap)}</td><td>${receipt.durationSeconds.toFixed(1)}s</td><td>${escapeHtml(receipt.sonarGate?.status ?? "—")}</td><td class="${receipt.outcome === "READY_FOR_REVIEW" ? "ready" : receipt.outcome.startsWith("BLOCKED_") ? "blocked" : "other"}">${escapeHtml(receipt.outcome)}</td><td><a href="${receiptLink}">Receipt</a> · ${pr}</td></tr>`;
 }
 
 function failureLines(receipts: RunReceipt[]): string[] {
@@ -157,20 +201,9 @@ function buildHtml(shiftId: string, rows: ReceiptRow[], receipts: RunReceipt[], 
     const readyDiff = Number(b.receipt.outcome === "READY_FOR_REVIEW") - Number(a.receipt.outcome === "READY_FOR_REVIEW");
     return readyDiff || (b.receipt.metrics?.cvScore ?? -Infinity) - (a.receipt.metrics?.cvScore ?? -Infinity);
   });
-  const eventTimeline = events.filter((event) => typeof event.ts === "string").map((event) => ({ event, time: Date.parse(event.ts ?? "") })).filter((entry) => Number.isFinite(entry.time)).sort((a, b) => a.time - b.time);
-  const timeline: TimelineEntry[] = eventTimeline.slice(0, -1).map((entry, index) => {
-    const next = eventTimeline[index + 1];
-    const gap = next ? next.time - entry.time : 0;
-    if (gap > 60_000) return { label: "sleep/resume gap", startedAt: new Date(entry.time).toISOString(), finishedAt: new Date(next.time).toISOString(), outcome: "BLOCKED_RUNNER" };
-    return { label: `${entry.event.runId ?? "system"}:${entry.event.step ?? entry.event.event ?? "event"}`, startedAt: new Date(entry.time).toISOString(), finishedAt: new Date(next?.time ?? entry.time + 1).toISOString(), outcome: entry.event.event?.includes("blocked") ? "BLOCKED_RUNNER" : "READY_FOR_REVIEW" };
-  });
-  if (timeline.length === 0) timeline.push(...receipts.map((receipt) => ({ label: receipt.runId, startedAt: receipt.startedAt, finishedAt: receipt.finishedAt, outcome: receipt.outcome })));
+  const timeline = runTimeline(events, receipts);
   const failures = failureLines(receipts);
-  const needsYou = [
-    ...receipts.filter((receipt) => receipt.outcome === "READY_FOR_REVIEW" && receipt.draftPrUrl).slice(0, 1).map((receipt) => `Review draft PR ${receipt.draftPrUrl} (${receipt.runId}, CV ${formatNumber(receipt.metrics?.cvScore ?? null)}).`),
-    ...receipts.filter((receipt) => receipt.outcome.startsWith("BLOCKED_")).slice(0, 1).map((receipt) => `Inspect ${receipt.runId}: ${receipt.honestNote}`),
-    ...brief.nextNightQueue.slice(0, 1),
-  ].slice(0, 3);
+  const needsYou = needsYouItems(receipts, brief);
   const firstDate = stats.startedAt ? escapeHtml(stats.startedAt) : "—";
   const lastDate = stats.finishedAt ? escapeHtml(stats.finishedAt) : "—";
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>EpochShift ${escapeHtml(shiftId)} report</title><style>
@@ -180,7 +213,7 @@ function buildHtml(shiftId: string, rows: ReceiptRow[], receipts: RunReceipt[], 
 <section class="needs"><h2>Needs You Today</h2>${needsYou.length ? `<ol>${needsYou.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ol>` : "<p>No actions queued. Check the receipts before the next run.</p>"}</section>
 <section><h2>Morning Brief</h2><p class="narrative">${escapeHtml(brief.narrative)}</p></section>
 <section><h2>Deterministic Charts</h2><div class="charts">${cvProgressionChart(receipts, stats.baselineScore)}${trainValidationGapChart(receipts)}${shiftTimelineChart(timeline)}</div></section>
-<section><h2>Experiment Leaderboard</h2><div style="overflow-x:auto"><table><thead><tr><th>Run ID</th><th>Model / Hypothesis</th><th>Runner</th><th>CV Score</th><th>Δ vs Best</th><th>Overfit Gap</th><th>Duration</th><th>SonarQube</th><th>Status</th><th>PR / Receipt</th></tr></thead><tbody>${leaderboard.map(rowHtml).join("") || `<tr><td colspan="10">No receipts found.</td></tr>`}</tbody></table></div></section>
+<section><h2>Experiment Leaderboard</h2><div style="overflow-x:auto"><table><thead><tr><th>Run ID</th><th>Model / Hypothesis</th><th>Runner</th><th>CV Score</th><th>Δ vs Best</th><th>Folds Higher</th><th>Overfit Gap</th><th>Duration</th><th>SonarQube</th><th>Status</th><th>PR / Receipt</th></tr></thead><tbody>${leaderboard.map((row) => rowHtml(row, receipts)).join("") || `<tr><td colspan="11">No receipts found.</td></tr>`}</tbody></table></div><p>${escapeHtml(selectionCaveat(receipts))}</p></section>
 <section><h2>What Went Wrong</h2>${failures.length ? `<ul>${failures.map((failure) => `<li>${escapeHtml(failure)}</li>`).join("")}</ul>` : `<p>0 failures recorded — verify logs for completeness.</p>`}</section>
 <section><h2>Crash Recovery &amp; Audit Integrity</h2><p>${stats.events} valid events${events.length ? "" : " (no events found)"}. Split hashes: ${stats.splitHashes.length ? stats.splitHashes.map(escapeHtml).join(", ") : "none recorded"}. ${stats.splitHashes.length <= 1 ? "All recorded valid runs share one split hash." : "WARNING: multiple split hashes were recorded."} Lock takeovers: ${stats.recoveries}. Duplicate Tirion calls for runIds: ${stats.duplicateTirionRunIds.length ? stats.duplicateTirionRunIds.map(escapeHtml).join(", ") : "none detected"}.</p></section>
 <section><h2>Next Night's Queue</h2><ol>${brief.nextNightQueue.slice(0, 3).map((item) => `<li>${escapeHtml(item)}</li>`).join("") || "<li>No recommendations recorded.</li>"}</ol></section></body></html>`;
@@ -199,14 +232,14 @@ function buildMarkdown(shiftId: string, rows: ReceiptRow[], receipts: RunReceipt
     `- **Best CV:** ${formatNumber(stats.baselineScore)} → ${formatNumber(stats.bestScore)} (${stats.bestDelta === null ? "—" : formatNumber(stats.bestDelta)})`,
     `- **Runs:** ${stats.ready} ready / ${stats.discarded} discarded / ${stats.blocked} blocked`,
     `- **SonarQube:** ${stats.gatePassed} passed / ${stats.gateBlocked} blocked`, `- **Crash recoveries:** ${stats.recoveries}`, "",
-    "## Needs You Today", ...(brief.nextNightQueue.slice(0, 3).map((item) => `- ${item}`)), "",
-    "## Morning Brief", brief.narrative, "", "## Experiment Leaderboard", "| Run | Hypothesis | CV | Δ | Gap | Status | Receipt / PR |", "|---|---|---:|---:|---:|---|---|",
+    "## Needs You Today", ...(needsYouItems(receipts, brief).map((item) => `- ${item}`)), "",
+    "## Morning Brief", brief.narrative, "", "## Experiment Leaderboard", "| Run | Hypothesis | CV | Δ | Folds higher | Gap | Status | Receipt / PR |", "|---|---|---:|---:|---:|---:|---|---|",
   ];
   for (const row of orderedRows) {
-    if (!row.receipt) lines.push(`| ${row.file} | MISSING/CORRUPT RECEIPT | — | — | — | WARNING | — |`);
-    else lines.push(`| ${row.receipt.runId} | ${row.receipt.hypothesis?.title ?? "Baseline"} | ${formatNumber(row.receipt.metrics?.cvScore ?? null)} | ${formatNumber(row.receipt.deltaFromBest)} | ${formatNumber(row.receipt.overfitGap)} | ${row.receipt.outcome} | [receipt](receipts/${row.file})${row.receipt.draftPrUrl ? ` · [PR](${row.receipt.draftPrUrl})` : ""} |`);
+    if (!row.receipt) lines.push(`| ${row.file} | MISSING/CORRUPT RECEIPT | — | — | — | — | WARNING | — |`);
+    else lines.push(`| ${row.receipt.runId} | ${(row.receipt.hypothesis?.title ?? (row.receipt.outcome === "BASELINE" ? "Baseline" : "—")).replaceAll("|", "\\|")} | ${formatNumber(row.receipt.metrics?.cvScore ?? null)} | ${formatNumber(row.receipt.deltaFromBest)} | ${foldsHigher(row.receipt, receipts)} | ${formatNumber(row.receipt.overfitGap)} | ${row.receipt.outcome} | [receipt](receipts/${row.file})${row.receipt.draftPrUrl ? ` · [PR](${row.receipt.draftPrUrl})` : ""} |`);
   }
-  lines.push("", "## What Went Wrong", ...(failures.length ? failures.map((failure) => `- ${failure}`) : ["0 failures recorded — verify logs for completeness."]), "", "## Crash Recovery & Audit Integrity", `Events: ${stats.events}; lock takeovers: ${stats.recoveries}; split hashes: ${stats.splitHashes.join(", ") || "none"}; duplicate Tirion runIds: ${stats.duplicateTirionRunIds.join(", ") || "none"}.`, "", "## Next Night's Queue", ...brief.nextNightQueue.slice(0, 3).map((item) => `- ${item}`));
+  lines.push("", selectionCaveat(receipts), "", "## What Went Wrong", ...(failures.length ? failures.map((failure) => `- ${failure}`) : ["0 failures recorded — verify logs for completeness."]), "", "## Crash Recovery & Audit Integrity", `Events: ${stats.events}; lock takeovers: ${stats.recoveries}; split hashes: ${stats.splitHashes.join(", ") || "none"}; duplicate Tirion runIds: ${stats.duplicateTirionRunIds.join(", ") || "none"}.`, "", "## Next Night's Queue", ...brief.nextNightQueue.slice(0, 3).map((item) => `- ${item}`));
   return `${lines.join("\n")}\n`;
 }
 

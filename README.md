@@ -21,6 +21,10 @@ flowchart LR
   Checkpoint --> CLI
 ```
 
+Each candidate is built on the best accepted run so far, so gains accumulate; its draft PR against `main` therefore contains the accepted changes before it. The Analyst and Morning Editor run on the Omega runtime with Tirion as their model provider, and their Omega run and trace IDs are written to `events.jsonl`.
+
+The editable `target/train.py` does not grade itself: the frozen `target/run_experiment.py` and `target/score.py` load labels and folds before it starts, then recompute the score from its out-of-fold predictions. This catches a wrong or inflated score. It cannot detect every form of leakage inside the features, so review the diff before merging.
+
 A run checkpoints every durable step. On resume, a live PID blocks a second controller; a dead PID is taken over and an already-submitted runner is reattached rather than submitted again.
 
 ## Setup and run
@@ -31,6 +35,7 @@ Requirements: Node.js `>=22.18`, Python 3, and npm. `Tirion` is required for eng
 npm install
 npm run typecheck
 npm test
+npm run test:target
 npm run validate
 npm run shift:start
 ```

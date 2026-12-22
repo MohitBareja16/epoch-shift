@@ -1,5 +1,6 @@
 import { execFile as nodeExecFile } from "node:child_process";
-import type { runAgent } from "@future-agi/omega-sdk";
+import type { ModelProvider, ModelRequest } from "@future-agi/omega-core";
+import { runAgent } from "@future-agi/omega-sdk";
 import type { CommandResult } from "../runners/adapter.ts";
 
 export type TirionModelExecutor = (
@@ -14,7 +15,7 @@ function defaultExecute(
   options: { cwd: string; timeout: number; shell: false },
 ): Promise<CommandResult> {
   return new Promise((resolve, reject) => {
-    nodeExecFile(command, args, { ...options, encoding: "utf8" }, (error, stdout, stderr) => {
+    nodeExecFile(command, args, { ...options, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 }, (error, stdout, stderr) => {
       if (error) reject(new Error(`Tirion model call failed: ${stderr || error.message}`));
       else resolve({ stdout, stderr });
     });
@@ -38,25 +39,48 @@ export function extractTirionFinalText(stdout: string): string {
   return record.final_text;
 }
 
-export function createTirionModelRunner(
-  execute: TirionModelExecutor = defaultExecute,
-  options: { command?: string; cwd?: string; timeoutMs?: number } = {},
-): typeof runAgent {
-  const command = options.command ?? "tirion";
+export interface OmegaRunEvidence {
+  agent: string;
+  runId: string;
+  traceId: string;
+}
+
+export interface TirionModelOptions {
+  command?: string;
+  cwd?: string;
+  timeoutMs?: number;
+  onRun?: (evidence: OmegaRunEvidence) => Promise<void>;
+}
+
+function messageText(message: ModelRequest["messages"][number]): string {
+  const content = typeof message.content === "string" ? message.content : JSON.stringify(message.content);
+  return `[${message.role}]\n${content}`;
+}
+
+/** Expose headless Tirion to the Omega runtime as a text-only model provider. */
+export function createTirionProvider(execute: TirionModelExecutor = defaultExecute, options: TirionModelOptions = {}): ModelProvider {
   const cwd = options.cwd ?? process.cwd();
-  const timeoutMs = options.timeoutMs ?? 180_000;
-  return (async (agentConfig: { instructions?: string }, input: unknown) => {
-    const prompt = [
-      agentConfig.instructions ?? "",
-      "Read-only advisory turn: do NOT create, edit, or delete any files.",
-      "Input JSON:",
-      typeof input === "string" ? input : JSON.stringify(input),
-    ].filter(Boolean).join("\n\n");
-    const result = await execute(
-      command,
-      ["-C", cwd, "-p", prompt, "--no-subagents", "--access", "workspace", "--format", "result-json", "--ephemeral"],
-      { cwd, timeout: timeoutMs, shell: false },
-    );
-    return { content: extractTirionFinalText(result.stdout) };
-  }) as unknown as typeof runAgent;
+  return {
+    id: "tirion",
+    supports: ["text"],
+    async generate(request) {
+      const prompt = ["Read-only advisory turn: do NOT create, edit, or delete any files.", ...request.messages.map(messageText)].join("\n\n");
+      const result = await execute(
+        options.command ?? "tirion",
+        ["-C", cwd, "-p", prompt, "--no-subagents", "--access", "workspace", "--format", "result-json", "--ephemeral"],
+        { cwd, timeout: options.timeoutMs ?? 180_000, shell: false },
+      );
+      return { content: extractTirionFinalText(result.stdout) };
+    },
+  };
+}
+
+/** Run crew agents through the Omega runtime, with Tirion supplying the model turns. */
+export function createTirionModelRunner(execute: TirionModelExecutor = defaultExecute, options: TirionModelOptions = {}): typeof runAgent {
+  const provider = createTirionProvider(execute, options);
+  return (async (agentConfig: { name: string; instructions: string }, input: string) => {
+    const result = await runAgent({ name: agentConfig.name, instructions: agentConfig.instructions, model: provider.id }, input, { providers: [provider] });
+    await options.onRun?.({ agent: agentConfig.name, runId: result.id, traceId: result.traceId });
+    return result;
+  }) as typeof runAgent;
 }

@@ -63,6 +63,7 @@ export interface MetricPayload {
   modelFamily: string;
   featureCount: number;
   notes?: string;
+  scoredBy?: string;
 }
 
 export interface ExperimentHypothesis {
@@ -137,6 +138,8 @@ export interface RunReceipt {
   finishedAt: string;
   durationSeconds: number;
   honestNote: string;
+  /** Run whose commit this candidate was built on (absent in older receipts). */
+  baseRunId?: string;
 }
 
 export type StepName = "PLANNED" | "HYPOTHESIS_READY" | "CODE_EDITED" | "SCOPE_CHECKED" | "RUNNING" | "ARTIFACTS_FETCHED" | "VERIFIED" | "PR_OPENED" | "SONAR_CHECKED" | "RECEIPT_WRITTEN";
@@ -149,6 +152,7 @@ export interface ShiftCheckpoint {
   baseline: { score: number; splitHash: string; seed: number; commitSha: string } | null;
   bestScore: number | null;
   bestRunId: string | null;
+  bestCommitSha?: string | null;
   completedRunIds: string[];
   seenHypothesisFingerprints: string[];
   activeRun: {
@@ -162,6 +166,8 @@ export interface ShiftCheckpoint {
     runnerHandle: RunHandle | null;
     draftPrUrl: string | null;
     lastFailureFeedback: string | null;
+    baseSha?: string;
+    baseRunId?: string;
   } | null;
 }
 

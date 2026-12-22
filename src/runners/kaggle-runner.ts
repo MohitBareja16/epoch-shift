@@ -15,9 +15,11 @@ export interface KaggleRunnerOptions {
   now?: () => number;
 }
 
+const COMMAND_TIMEOUT_MS = 120_000;
+
 function defaultExecFile(command: string, args: string[], options: { cwd?: string; timeout?: number }): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
-    nodeExecFile(command, args, { ...options, shell: false, encoding: "utf8" }, (error, stdout, stderr) => {
+    nodeExecFile(command, args, { timeout: COMMAND_TIMEOUT_MS, ...options, shell: false, encoding: "utf8" }, (error, stdout, stderr) => {
       if (error) reject(error);
       else resolve({ stdout, stderr });
     });
@@ -67,7 +69,7 @@ export class KaggleRunner implements RunnerAdapter {
     const competition = this.options.config.competitionSources[0];
     if (!competition || !/^[A-Za-z0-9._-]+$/.test(competition)) throw new Error("Kaggle competitionSources[0] must be a non-empty safe slug");
     const files: Record<string, string> = {};
-    for (const name of ["train.py", "evaluate.py", "prepare_split.py", "synthetic_fixture.py", "path_safety.py"]) {
+    for (const name of ["run_experiment.py", "score.py", "train.py", "evaluate.py", "prepare_split.py", "synthetic_fixture.py", "path_safety.py"]) {
       const content = await readFile(join(ctx.worktreeDir, "target", name), "utf8");
       files[name] = Buffer.from(content, "utf8").toString("base64");
     }
@@ -96,15 +98,18 @@ export class KaggleRunner implements RunnerAdapter {
     if (handle.runner !== "kaggle" || !handle.kernelRef) return this.status("failed", "Kaggle run handle is missing kernelRef");
     const timeoutMs = (this.options.pollTimeoutSeconds ?? 1800) * 1000;
     const elapsed = this.now() - Date.parse(handle.submittedAt);
-    if (elapsed >= timeoutMs) return this.status("timed_out", "Kaggle polling timeout exceeded");
+    const timedOut = elapsed >= timeoutMs;
     try {
       const result = await this.execute("kaggle", ["kernels", "status", handle.kernelRef], {});
       this.consecutivePollErrors = 0;
-      return this.status(parseRunnerState(`${result.stdout}\n${result.stderr}`), result.stdout || result.stderr);
+      const state = parseRunnerState(`${result.stdout}\n${result.stderr}`);
+      // Check status first: a kernel that finished while the controller was down is still usable.
+      if (timedOut && state !== "completed") return this.status("timed_out", "Kaggle polling timeout exceeded");
+      return this.status(state, result.stdout || result.stderr);
     } catch (error) {
       this.consecutivePollErrors += 1;
       const message = error instanceof Error ? error.message : String(error);
-      if (this.consecutivePollErrors < (this.options.maxConsecutivePollErrors ?? 5)) return this.status("running", `Transient Kaggle status error ${this.consecutivePollErrors}: ${message}`);
+      if (!timedOut && this.consecutivePollErrors < (this.options.maxConsecutivePollErrors ?? 5)) return this.status("running", `Transient Kaggle status error ${this.consecutivePollErrors}: ${message}`);
       this.consecutivePollErrors = 0;
       return this.status("failed", message);
     }
@@ -148,7 +153,7 @@ export class KaggleRunner implements RunnerAdapter {
       "    data_dir = candidates[0].parent if candidates else Path('/kaggle/input/" + competition + "')",
       "    if not (data_dir / 'train.csv').is_file():",
       "        print('Available under /kaggle/input:', [str(p) for p in sorted(Path('/kaggle/input').rglob('*'))][:40])",
-      `    subprocess.run([sys.executable, str(root / 'train.py'), '--data-dir', str(data_dir), '--out', '/kaggle/working', '--seed', '${seed}', '--run-id', '${runId}'], cwd=root, check=True)`,
+      `    subprocess.run([sys.executable, str(root / 'run_experiment.py'), '--data-dir', str(data_dir), '--out', '/kaggle/working', '--seed', '${seed}', '--run-id', '${runId}'], cwd=root, check=True)`,
       "",
     ].join("\n");
   }

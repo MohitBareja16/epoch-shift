@@ -8,6 +8,7 @@ dist/
 runs/**/shift.lock
 runs/**/worktrees/
 runs/**/split.json
+runs/**/oof.csv
 target/data/
 __pycache__/
 *.pyc

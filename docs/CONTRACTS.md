@@ -64,7 +64,7 @@ export interface EpochShiftConfig {
 
 ## 2. Training Script Output (`metrics.json`)
 
-Every `train.py` run (whether via `LocalRunner` or `KaggleRunner`) **must** write `<artifactDir>/metrics.json`:
+`train.py` writes `<artifactDir>/candidate/metrics.json` and `candidate/oof.csv` (`USUBJID`, `risk`). The frozen `score.py` checks them and writes the authoritative `<artifactDir>/metrics.json`:
 
 ```ts
 export interface MetricPayload {
@@ -80,6 +80,7 @@ export interface MetricPayload {
   modelFamily: string;                 // e.g. "LightGBM" | "XGBoost" | "LogisticRegression"
   featureCount: number;                // integer >= 1
   notes?: string;                      // optional non-authoritative diagnostics
+  scoredBy?: string;                   // "target/score.py"
 }
 ```
 

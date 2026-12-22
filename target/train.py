@@ -88,6 +88,7 @@ def train(data_dir: Path, output_dir: Path, seed: int, run_id: str) -> dict[str,
         fold_scores.append(harrell_c_index(target[valid_indices], times[valid_indices], risk))
     if not np.isfinite(all_risks).all():
         raise ValueError("Cross-validation did not produce a risk score for every row")
+    pd.DataFrame({"USUBJID": frame["USUBJID"].astype(str), "risk": all_risks}).to_csv(output_dir / "oof.csv", index=False, encoding="utf-8")
     cv_score = harrell_c_index(target, times, all_risks)
     assert_finite_scores(fold_scores + [cv_score])
     full_model = make_pipeline(SimpleImputer(strategy="median"), HistGradientBoostingClassifier(max_iter=60, max_leaf_nodes=7, learning_rate=0.08, random_state=seed))

@@ -2,7 +2,7 @@ import type { RunReceipt } from "../types.ts";
 
 const WIDTH = 820;
 const HEIGHT = 300;
-const COLORS: Record<string, string> = { READY_FOR_REVIEW: "#35d07f", DISCARDED_NO_GAIN: "#8b93a7" };
+const COLORS: Record<string, string> = { READY_FOR_REVIEW: "#35d07f", DISCARDED_NO_GAIN: "#8b93a7", BASELINE: "#66b4ff", IN_PROGRESS: "#66b4ff", CRASH_RECOVERED: "#ffcc66" };
 
 function escapeXml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&apos;" })[character] ?? character);
@@ -45,9 +45,10 @@ export function cvProgressionChart(receipts: RunReceipt[], baselineScore: number
 export function trainValidationGapChart(receipts: RunReceipt[]): string {
   const rows = receipts.filter((receipt) => receipt.metrics && Number.isFinite(receipt.metrics.trainScore) && Number.isFinite(receipt.metrics.cvScore));
   if (rows.length === 0) return shell("Train vs. Validation Gap", emptyMessage(receipts.length === 0 ? "No experiment runs recorded" : "No valid train/validation pairs recorded"));
-  const count = Math.min(rows.length, 6);
+  const count = Math.min(rows.length, 21);
   const shown = rows.slice(-count);
   const width = 700 / count;
+  const barWidth = Math.min(20, width * 0.4);
   const maxValue = Math.max(1, ...shown.flatMap((row) => [row.metrics?.trainScore ?? 0, row.metrics?.cvScore ?? 0]));
   const bars = shown.map((receipt, index) => {
     const metrics = receipt.metrics;
@@ -56,7 +57,7 @@ export function trainValidationGapChart(receipts: RunReceipt[]): string {
     const trainHeight = (metrics.trainScore / maxValue) * 175;
     const cvHeight = (metrics.cvScore / maxValue) * 175;
     const gap = metrics.trainScore - metrics.cvScore;
-    return `<rect x="${baseX}" y="${245 - trainHeight}" width="20" height="${trainHeight}" fill="#b57aff"><title>${escapeXml(receipt.runId)} train score ${metrics.trainScore.toFixed(5)}</title></rect><rect x="${baseX + 25}" y="${245 - cvHeight}" width="20" height="${cvHeight}" fill="#66b4ff"><title>${escapeXml(receipt.runId)} validation score ${metrics.cvScore.toFixed(5)}; gap ${gap.toFixed(5)}</title></rect><text x="${baseX + 22}" y="265" text-anchor="middle" fill="#a8b1c2" font-size="10">${escapeXml(receipt.runId)}</text>`;
+    return `<rect x="${baseX}" y="${245 - trainHeight}" width="${barWidth}" height="${trainHeight}" fill="#b57aff"><title>${escapeXml(receipt.runId)} train score ${metrics.trainScore.toFixed(5)}</title></rect><rect x="${baseX + barWidth * 1.1}" y="${245 - cvHeight}" width="${barWidth}" height="${cvHeight}" fill="#66b4ff"><title>${escapeXml(receipt.runId)} validation score ${metrics.cvScore.toFixed(5)}; gap ${gap.toFixed(5)}</title></rect><text x="${baseX + barWidth}" y="265" text-anchor="middle" fill="#a8b1c2" font-size="${count > 10 ? 8 : 10}">${escapeXml(count > 10 ? receipt.runId.replace(/^run-/, "") : receipt.runId)}</text>`;
   }).join("");
   return shell("Train vs. Validation Gap", `<rect x="560" y="54" width="10" height="10" fill="#b57aff"/><text x="576" y="63" fill="#dbe2ef" font-size="11">Train</text><rect x="630" y="54" width="10" height="10" fill="#66b4ff"/><text x="646" y="63" fill="#dbe2ef" font-size="11">Validation</text>${bars}`);
 }
@@ -75,14 +76,16 @@ export function shiftTimelineChart(entries: TimelineEntry[]): string {
   const start = Math.min(...valid.map((entry) => entry.start));
   const finish = Math.max(...valid.map((entry) => entry.finish));
   const span = Math.max(1, finish - start);
+  const rowHeight = Math.min(30, 190 / valid.length);
   const bars = valid.map((entry, index) => {
     const left = 52 + ((entry.start - start) / span) * 716;
     const width = Math.max(4, ((entry.finish - entry.start) / span) * 716);
-    const y = 60 + index * Math.min(30, 170 / Math.max(1, valid.length));
-    return `<rect x="${left}" y="${y}" width="${width}" height="18" rx="4" fill="${statusColor(entry.outcome)}"><title>${escapeXml(entry.label)} — ${escapeXml(entry.outcome)} — ${escapeXml(entry.startedAt)} to ${escapeXml(entry.finishedAt)}</title></rect><text x="50" y="${y + 14}" text-anchor="end" fill="#a8b1c2" font-size="10">${escapeXml(entry.label)}</text>`;
+    const y = 52 + index * rowHeight;
+    const barHeight = Math.min(18, rowHeight * 0.8);
+    return `<rect x="${left}" y="${y}" width="${width}" height="${barHeight}" rx="2" fill="${statusColor(entry.outcome)}"><title>${escapeXml(entry.label)} — ${escapeXml(entry.outcome)} — ${escapeXml(entry.startedAt)} to ${escapeXml(entry.finishedAt)}</title></rect><text x="50" y="${y + barHeight * 0.8}" text-anchor="end" fill="#a8b1c2" font-size="${Math.min(10, barHeight)}">${escapeXml(entry.label)}</text>`;
   }).join("");
   const breakdown = new Map<string, number>();
   for (const entry of valid) breakdown.set(entry.outcome, (breakdown.get(entry.outcome) ?? 0) + 1);
-  const legend = [...breakdown].map(([outcome, count], index) => `<text x="${52 + index * 165}" y="270" fill="${statusColor(outcome)}" font-size="11">${escapeXml(outcome)}: ${count}</text>`).join("");
+  const legend = [...breakdown].map(([outcome, count], index) => `<text x="${24 + (index % 4) * 195}" y="${264 + Math.floor(index / 4) * 16}" fill="${statusColor(outcome)}" font-size="11">${escapeXml(outcome)}: ${count}</text>`).join("");
   return shell("Shift Timeline & Status Breakdown", `${bars}${legend}`);
 }

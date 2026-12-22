@@ -1,6 +1,6 @@
 import { execFile as nodeExecFile } from "node:child_process";
 import { readFile, readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve as resolvePath } from "node:path";
 import { loadConfig } from "./config.ts";
 import { acquireLock } from "./lock.ts";
 import { appendEvent } from "./logger.ts";
@@ -11,11 +11,11 @@ import { Engineer } from "./crew/engineer.ts";
 import { MorningEditor } from "./crew/morning-editor.ts";
 import { createTirionModelRunner } from "./crew/tirion-model.ts";
 import { DurableWorkflow } from "./crew/workflow.ts";
-import { WorktreeManager } from "./worktree.ts";
+import { assertWorktreeRoot, resetWorktree, WorktreeManager } from "./worktree.ts";
 import { LocalRunner } from "./runners/local-runner.ts";
 import { KaggleRunner } from "./runners/kaggle-runner.ts";
 import { verifyRun } from "./gates/verifier.ts";
-import { GitHubDraftPullRequest } from "./gates/github-pr.ts";
+import { GitHubDraftPullRequest, pullRequestText } from "./gates/github-pr.ts";
 import { SonarQubeGate } from "./gates/sonarqube.ts";
 import { renderReport, summarizeReport } from "./report/render.ts";
 import type { EpochShiftConfig, GateResult, MetricPayload, RunReceipt, RunnerAdapter } from "./types.ts";
@@ -86,6 +86,8 @@ async function loadReceipts(shiftId: string, runsDir: string): Promise<RunReceip
 async function ensureBaseline(config: EpochShiftConfig, runner: RunnerAdapter, runsDir: string, seed: number): Promise<void> {
   const existing = await loadCheckpoint(config.shiftId, runsDir);
   if (existing?.baseline) return;
+  const dirty = await git(["status", "--porcelain", "--", "target"]);
+  if (dirty) throw new Error(`Commit or discard changes under target/ first; the baseline must match a commit:\n${dirty}`);
   const runId = "run-000";
   const artifactDir = join(runsDir, config.shiftId, "artifacts", runId);
   const handle = await runner.submit({ shiftId: config.shiftId, runId, attempt: 0, worktreeDir: process.cwd(), artifactDir, seed });
@@ -97,7 +99,7 @@ async function ensureBaseline(config: EpochShiftConfig, runner: RunnerAdapter, r
   const now = new Date().toISOString();
   const receipt: RunReceipt = { schemaVersion: 1, shiftId: config.shiftId, runId, attempt: 0, outcome: "BASELINE", hypothesis: null, branch: config.github.baseBranch, commitSha, changedFiles: [], runnerHandle: handle, metrics, baselineScore: metrics.cvScore, previousBestScore: metrics.cvScore, deltaFromBest: 0, overfitGap: metrics.trainScore - metrics.cvScore, verifierErrors: [], sonarGate: { status: "SKIPPED", commitSha, checkedAt: now }, draftPrUrl: null, startedAt: handle.submittedAt, finishedAt: now, durationSeconds: metrics.durationSeconds, honestNote: "Frozen baseline metrics recorded for the shift." };
   await writeReceiptFile(receipt, runsDir);
-  const checkpoint = { schemaVersion: 1 as const, shiftId: config.shiftId, startedAt: now, updatedAt: now, baseline: { score: metrics.cvScore, splitHash: metrics.splitHash, seed: metrics.seed, commitSha }, bestScore: metrics.cvScore, bestRunId: runId, completedRunIds: [runId], seenHypothesisFingerprints: [], activeRun: null };
+  const checkpoint = { schemaVersion: 1 as const, shiftId: config.shiftId, startedAt: now, updatedAt: now, baseline: { score: metrics.cvScore, splitHash: metrics.splitHash, seed: metrics.seed, commitSha }, bestScore: metrics.cvScore, bestRunId: runId, bestCommitSha: commitSha, completedRunIds: [runId], seenHypothesisFingerprints: [], activeRun: null };
   await saveCheckpoint(config.shiftId, checkpoint, runsDir);
   await appendEvent(config.shiftId, { runId, role: "system", event: "baseline_recorded", step: "RECEIPT_WRITTEN", detail: { splitHash: metrics.splitHash, score: metrics.cvScore } }, runsDir);
 }
@@ -124,22 +126,31 @@ async function runShift(config: EpochShiftConfig, args: CliArgs, resume: boolean
       const worktreeDir = activeRun?.worktreeDir ?? join(worktreeRoot, runId);
       const branch = activeRun?.branch ?? `exp/${config.shiftId}/${runId}`;
       const baseSha = activeRun
-        ? await git(["merge-base", "HEAD", config.github.baseBranch], worktreeDir)
-        : await git(["rev-parse", config.github.baseBranch]);
+        ? activeRun.baseSha ?? await git(["merge-base", "HEAD", config.github.baseBranch], worktreeDir)
+        : checkpoint.bestCommitSha ?? checkpoint.baseline.commitSha;
+      const baseRunId = activeRun?.baseRunId ?? checkpoint.bestRunId ?? "run-000";
       if (!activeRun) await new WorktreeManager({ repositoryDir: process.cwd(), worktreeRoot }).create(runId, baseSha, branch);
       const receipts = await loadReceipts(config.shiftId, runsDir);
-      const analystModelRunner = config.models.analyst === "tirion" ? createTirionModelRunner() : undefined;
+      const analystModelRunner = config.models.analyst === "tirion" ? createTirionModelRunner(undefined, {
+        cwd: resolvePath(worktreeDir),
+        onRun: (evidence) => appendEvent(config.shiftId, { runId, role: "analyst", event: "omega_agent_run", step: "PLANNED", detail: { ...evidence } }, runsDir),
+      }) : undefined;
       const analyst = new Analyst(new OmegaReceiptMemory(join(runsDir, config.shiftId, "omega-memory.json")), analystModelRunner);
       const engineer = new Engineer();
       const prClient = new GitHubDraftPullRequest();
       const services: WorkflowServices = {
-        propose: (proposalInput) => analyst.propose({ model: config.models.analyst, allowedEditPaths: config.allowedEditPaths, receipts: proposalInput.receipts, seenFingerprints: proposalInput.seenFingerprints, offline: args.flags.has("--offline") || synthetic }),
+        propose: async (proposalInput) => analyst.propose({
+          currentSource: await git(["show", `${baseSha}:${config.allowedEditPaths[0]}`]),
+          metric: { name: config.metricName, direction: config.metricDirection, minDelta: config.minDelta, bestScore: checkpoint?.bestScore ?? 0, bestRunId: baseRunId },
+           model: config.models.analyst, allowedEditPaths: config.allowedEditPaths, receipts: proposalInput.receipts, seenFingerprints: proposalInput.seenFingerprints, offline: args.flags.has("--offline") || synthetic }),
         edit: async (editInput) => {
           await appendEvent(config.shiftId, { runId, role: "engineer", event: "tirion_started", step: "CODE_EDITED", detail: { attempt: editInput.attempt, targetFiles: editInput.hypothesis.targetFiles } }, runsDir);
           await engineer.edit({ worktreeDir: editInput.worktreeDir, hypothesis: editInput.hypothesis, allowedEditPaths: config.allowedEditPaths, frozenPaths: config.frozenPaths, retryFeedback: editInput.retryFeedback, access: config.models.tirionAccess, timeoutMs: config.local?.runTimeoutSeconds ? config.local.runTimeoutSeconds * 1000 : 120_000 });
         },
+        resetWorktree: (directory, commitSha) => resetWorktree(directory, commitSha),
         commit: async (directory, allowedPaths) => {
-          const changed = await git(["diff", "--name-only", baseSha], directory);
+          await assertWorktreeRoot(directory);
+          const changed = await git(["diff", "--name-only", "HEAD"], directory);
           const files = changed.split("\n").filter(Boolean);
           if (!files.length || files.some((file) => !allowedPaths.includes(file))) throw new Error("Worktree commit blocked: empty or out-of-allowlist diff");
           await git(["add", "--", ...files], directory);
@@ -153,7 +164,11 @@ async function runShift(config: EpochShiftConfig, args: CliArgs, resume: boolean
         },
         verify: async ({ changedFiles, artifactDir: artifacts }) => verifyRun({ worktreeDir, artifactDir: artifacts, changedFiles, config, baselineScore: checkpoint?.baseline?.score ?? 0, bestScore: checkpoint?.bestScore ?? 0, splitHash: checkpoint?.baseline?.splitHash ?? "", runId, baseSha, pythonBin: config.local?.pythonBin }),
         runner,
-        createPullRequest: ({ branch: requestedBranch, runId: requestedRunId }) => prClient.publish({ repoDir: process.cwd(), branch: requestedBranch, baseBranch: config.github.baseBranch, runId: requestedRunId, title: `EpochShift ${requestedRunId}: ${config.metricName}`, body: `Automated candidate for ${requestedRunId}. Draft only; human review required.` }),
+        createPullRequest: async ({ branch: requestedBranch, runId: requestedRunId, hypothesis, verification }) => {
+          if (!config.github.openDraftPrs) throw new Error("Draft PRs are disabled by config.github.openDraftPrs, so the SonarQube gate cannot run");
+          const text = pullRequestText({ runId: requestedRunId, baseRunId, hypothesis, metrics: verification?.metrics ?? null, metricName: config.metricName, baselineScore: checkpoint?.baseline?.score ?? 0, delta: verification?.delta ?? null, overfitGap: verification?.overfitGap ?? null });
+          return prClient.publish({ repoDir: process.cwd(), branch: requestedBranch, baseBranch: config.github.baseBranch, runId: requestedRunId, ...text });
+        },
         checkSonar: async ({ commitSha, draftPrUrl }) => {
           const match = /\/(\d+)(?:\?.*)?$/.exec(draftPrUrl);
           if (!match?.[1]) return { status: "UNREACHABLE", commitSha, checkedAt: new Date().toISOString(), failedConditions: ["Draft PR number could not be parsed"] } satisfies GateResult;
@@ -163,10 +178,15 @@ async function runShift(config: EpochShiftConfig, args: CliArgs, resume: boolean
         writeReceipt: (receipt) => writeReceiptFile(receipt, runsDir),
       };
       const workflow = new DurableWorkflow(services);
-      const result = await workflow.run({ shiftId: config.shiftId, runId, baseSha, worktreeDir, artifactDir: join(runsDir, config.shiftId, "artifacts", runId), branch, startedAt: new Date().toISOString(), baselineScore: checkpoint.baseline.score, bestScore: checkpoint.bestScore ?? checkpoint.baseline.score, receipts, services, runsDir, allowedEditPaths: config.allowedEditPaths, frozenPaths: config.frozenPaths, seed: config.seed, maxRevisionsPerRun: config.maxRevisionsPerRun, pollIntervalMs: runner.kind === "kaggle" && config.kaggle ? config.kaggle.pollIntervalSeconds * 1000 : 1000 });
+      const result = await workflow.run({ shiftId: config.shiftId, runId, baseSha, baseRunId, worktreeDir, artifactDir: join(runsDir, config.shiftId, "artifacts", runId), branch, startedAt: new Date().toISOString(), baselineScore: checkpoint.baseline.score, bestScore: checkpoint.bestScore ?? checkpoint.baseline.score, receipts, services, runsDir, allowedEditPaths: config.allowedEditPaths, frozenPaths: config.frozenPaths, seed: config.seed, maxRevisionsPerRun: config.maxRevisionsPerRun, pollIntervalMs: runner.kind === "kaggle" && config.kaggle ? config.kaggle.pollIntervalSeconds * 1000 : 1000 });
       completedCandidates += 1;
       if (result.checkpoint.activeRun) break;
       if (completedCandidates < maxIterations && config.slotIntervalMinutes > 0) await new Promise((resolve) => setTimeout(resolve, config.slotIntervalMinutes * 60_000));
+    }
+    try {
+      await report(config, args);
+    } catch (error) {
+      console.error(`Report failed; rerun shift:report: ${error instanceof Error ? error.message : String(error)}`);
     }
     console.log(`Shift ${config.shiftId} ${resume ? "resumed and finished" : "finished"}: ${completedCandidates} candidate run(s) recorded.`);
   } finally {
@@ -182,9 +202,16 @@ async function status(shiftId: string): Promise<void> {
 
 async function report(config: EpochShiftConfig, args: CliArgs): Promise<void> {
   const stats = await summarizeReport(config.shiftId);
-  const editorModelRunner = config.models.morningEditor === "tirion" ? createTirionModelRunner() : undefined;
+  const editorModelRunner = config.models.morningEditor === "tirion" ? createTirionModelRunner(undefined, {
+    onRun: (evidence) => appendEvent(config.shiftId, { runId: "system", role: "editor", event: "omega_agent_run", step: "RECEIPT_WRITTEN", detail: { ...evidence } }),
+  }) : undefined;
   const editor = new MorningEditor(editorModelRunner);
-  const brief = await editor.write({ model: config.models.morningEditor, stats, offline: !args.flags.has("--online") && config.models.morningEditor !== "tirion" });
+  const offline = args.flags.has("--offline") || args.flags.has("--synthetic") || (!args.flags.has("--online") && config.models.morningEditor !== "tirion");
+  const editorInput = { model: config.models.morningEditor, stats };
+  const brief = await editor.write({ ...editorInput, offline }).catch((error: unknown) => {
+    console.error(`Morning Editor failed, using the offline brief: ${error instanceof Error ? error.message : String(error)}`);
+    return editor.write({ ...editorInput, offline: true });
+  });
   const result = await renderReport({ shiftId: config.shiftId, brief });
   console.log(`Wrote ${result.htmlPath} and ${result.markdownPath}${result.warnings.length ? `; warnings: ${result.warnings.join("; ")}` : ""}`);
 }

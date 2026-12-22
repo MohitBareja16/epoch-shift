@@ -2,7 +2,7 @@ import { spawn as nodeSpawn, type ChildProcess } from "node:child_process";
 import { closeSync, openSync } from "node:fs";
 import { mkdir, access, rm } from "node:fs/promises";
 import { constants } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type { RunHandle, RunStatusSnapshot, RunnerAdapter } from "./adapter.ts";
 
 export type ProcessSpawner = (command: string, args: string[], options: { cwd: string; shell: false; detached: true; stdio: ["ignore", number, number] }) => ChildProcess;
@@ -43,11 +43,12 @@ export class LocalRunner implements RunnerAdapter {
     await rm(join(ctx.artifactDir, "metrics.json"), { force: true });
     const logPath = join(ctx.artifactDir, "train.log");
     const logFd = openSync(logPath, "a", 0o600);
-    const args = [join(ctx.worktreeDir, "target", "train.py"), "--out", ctx.artifactDir, "--seed", String(ctx.seed), "--run-id", ctx.runId];
-    if (this.options.synthetic) args.push("--synthetic", "--data-dir", join(ctx.artifactDir, "synthetic-data"));
+    const outputDir = resolve(ctx.artifactDir);
+    const args = [join(resolve(ctx.worktreeDir), "target", "run_experiment.py"), "--out", outputDir, "--seed", String(ctx.seed), "--run-id", ctx.runId];
+    if (this.options.synthetic) args.push("--synthetic", "--data-dir", join(outputDir, "synthetic-data"));
     let child: ChildProcess;
     try {
-      child = this.spawnProcess(this.options.pythonBin ?? "python3", args, { cwd: ctx.worktreeDir, shell: false, detached: true, stdio: ["ignore", logFd, logFd] });
+      child = this.spawnProcess(this.options.pythonBin ?? "python3", args, { cwd: outputDir, shell: false, detached: true, stdio: ["ignore", logFd, logFd] });
     } finally {
       closeSync(logFd);
     }

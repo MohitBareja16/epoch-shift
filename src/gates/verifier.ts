@@ -27,7 +27,7 @@ export interface VerificationResult {
   overfitGap: number | null;
 }
 
-const SECRET_PATTERN = /(?:ghp_|gho_|github_pat_|KGAT_|sk-|sqp_|squ_|sqa_|AKIA)/i;
+const SECRET_PATTERN = /\b(?:gh[pousr]_[A-Za-z0-9]{12,}|github_pat_\w{12,}|KGAT_[\w-]{12,}|sk-[A-Za-z0-9_-]{16,}|sq[pua]_[A-Za-z0-9]{12,}|AKIA[A-Z0-9]{12,})/;
 
 function matchesPath(path: string, allowed: string): boolean {
   if (allowed.endsWith("/**")) return path.startsWith(allowed.slice(0, -3));
@@ -58,8 +58,7 @@ async function scanDiffForSecrets(input: VerificationInput): Promise<boolean> {
   for (const file of input.changedFiles) {
     const args = input.baseSha ? ["diff", input.baseSha, "--", file] : ["diff", "--", file];
     const patch = await gitDiff(args, input.worktreeDir);
-    if (SECRET_PATTERN.test(patch)) return true;
-    SECRET_PATTERN.lastIndex = 0;
+    if (patch.split("\n").some((line) => line.startsWith("+") && SECRET_PATTERN.test(line))) return true;
   }
   return false;
 }

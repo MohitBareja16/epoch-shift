@@ -77,6 +77,8 @@ my-night-shift/
 │   ├── data/                # Local dataset (or fetch script; never commit huge binaries)
 │   ├── prepare_split.py     # FROZEN — generates deterministic CV folds + split_hash
 │   ├── evaluate.py          # FROZEN — computes metrics JSON + verifies split_hash
+│   ├── run_experiment.py    # FROZEN — runs train.py, then score.py
+│   ├── score.py             # FROZEN — recomputes the score from out-of-fold predictions
 │   ├── train.py             # EDITABLE BY TIRION — baseline model & feature pipeline
 │   └── requirements.txt     # Pinned target deps
 ├── runs/                    # Tracked shift evidence (6+ hr log, receipts, reports)

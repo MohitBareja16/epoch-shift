@@ -14,6 +14,18 @@ export interface AnalystInput {
   receipts: RunReceipt[];
   seenFingerprints: string[];
   offline?: boolean;
+  /** Source of the script the candidate will be built on. */
+  currentSource?: string;
+  metric?: { name: string; direction: string; minDelta: number; bestScore: number; bestRunId: string };
+}
+
+function summarizeReceipt(receipt: RunReceipt): Record<string, unknown> {
+  return {
+    runId: receipt.runId, builtOn: receipt.baseRunId ?? null, outcome: receipt.outcome,
+    change: receipt.hypothesis ? `${receipt.hypothesis.category}: ${receipt.hypothesis.plannedChange}` : "baseline",
+    cvScore: receipt.metrics?.cvScore ?? null, foldScores: receipt.metrics?.foldScores ?? null,
+    deltaFromBest: receipt.deltaFromBest, overfitGap: receipt.overfitGap, note: receipt.honestNote.slice(0, 400),
+  };
 }
 
 export interface ReceiptMemory {
@@ -96,11 +108,21 @@ export class Analyst {
   async propose(input: AnalystInput): Promise<ExperimentHypothesis> {
     if (input.allowedEditPaths.length === 0) throw new Error("Analyst requires at least one allowed edit path");
     const memory = await this.memory.recall();
-    const receiptSummaries = input.receipts.map((receipt) => `${receipt.runId}: ${receipt.outcome}; metric=${receipt.metrics?.cvScore ?? "n/a"}; delta=${receipt.deltaFromBest ?? "n/a"}; note=${receipt.honestNote}`);
-    const prompt = input.offline
-      ? JSON.stringify(this.offlineHypothesis(input.allowedEditPaths, input.receipts.length + 1))
-      : await this.askModel(input.model, input.allowedEditPaths, receiptSummaries, memory);
-    const hypothesis = parseHypothesis(prompt, input.allowedEditPaths);
+    if (input.offline) return this.accept(JSON.stringify(this.offlineHypothesis(input.allowedEditPaths, input.receipts.length + 1)), input, memory);
+    let feedback: string | null = null;
+    for (let attempt = 0; ; attempt += 1) {
+      const answer = await this.askModel(input, memory, feedback);
+      try {
+        return await this.accept(answer, input, memory);
+      } catch (error) {
+        if (attempt >= 1) throw error;
+        feedback = error instanceof Error ? error.message : String(error);
+      }
+    }
+  }
+
+  private async accept(answer: string, input: AnalystInput, memory: string[]): Promise<ExperimentHypothesis> {
+    const hypothesis = parseHypothesis(answer, input.allowedEditPaths);
     if (input.seenFingerprints.includes(hypothesis.fingerprint) || memory.some((record) => record.includes(hypothesis.fingerprint))) throw new Error("Analyst proposed a duplicate hypothesis fingerprint");
     await this.memory.remember(`${hypothesis.fingerprint}: ${hypothesis.category}: ${hypothesis.plannedChange}`);
     return hypothesis;
@@ -110,12 +132,17 @@ export class Analyst {
     return { id: `hyp-offline-${revision}`, title: "Adjust regularization", category: "regularization", rationale: "Offline deterministic smoke hypothesis.", expectedDirection: "increase", plannedChange: `Increase the baseline model regularization strength by one fixed step; planned variation ${revision}.`, targetFiles: [allowedFiles[0]] };
   }
 
-  private async askModel(model: string, allowedFiles: string[], receipts: string[], memory: string[]): Promise<string> {
+  private async askModel(input: AnalystInput, memory: string[], rejectedAnswerReason: string | null): Promise<string> {
     const result = await this.runModel({
       name: "EpochShift Analyst",
-      model,
-      instructions: "Propose exactly one single-variable ML experiment as one JSON object matching ExperimentHypothesis. Return no markdown. Never propose files outside allowedEditPaths. The fingerprint field may be omitted; the host computes it.",
-    }, JSON.stringify({ allowedEditPaths: allowedFiles, priorReceipts: receipts, omegaMemory: memory }));
+      model: input.model,
+      instructions: [
+        "Propose exactly one single-variable ML experiment. Return only one JSON object, no markdown.",
+        `Fields: id, title, rationale, plannedChange (non-empty strings); category (one of ${CATEGORIES.join(", ")}); expectedDirection (increase or decrease); targetFiles (non-empty subset of allowedEditPaths).`,
+        "The change is applied on top of currentSource, which already contains every accepted change. Base the proposal on that code and on priorRuns; do not repeat a change that was already tried, even reworded.",
+        "Prefer changes likely to improve most folds, and address the overfit gap when it is large. Never use the outcome columns as predictors.",
+      ].join(" "),
+    }, JSON.stringify({ allowedEditPaths: input.allowedEditPaths, metric: input.metric ?? null, priorRuns: input.receipts.map(summarizeReceipt), omegaMemory: memory, currentSource: input.currentSource ?? null, rejectedAnswerReason }));
     return typeof result.content === "string" ? result.content : JSON.stringify(result.content);
   }
 }

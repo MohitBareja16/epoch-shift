@@ -95,6 +95,20 @@ test("report flags repeated Tirion calls only within the same attempt", async ()
   assert.deepEqual(stats.duplicateTirionRunIds, ["run-002"]);
 }));
 
+test("best score uses accepted runs only and reports the gain over baseline", async () => withTemp(async (directory) => {
+  const receiptDir = join(directory, "report-test", "receipts");
+  await mkdir(receiptDir, { recursive: true });
+  const entries = [receipt("run-000", "BASELINE", 0.65), receipt("run-001", "READY_FOR_REVIEW", 0.7), { ...receipt("run-002", "READY_FOR_REVIEW", 0.72), baseRunId: "run-001", deltaFromBest: 0.02 }, receipt("run-003", "BLOCKED_GATE", 0.9)];
+  for (const [index, entry] of entries.entries()) await writeFile(join(receiptDir, `${entry.runId}.json`), JSON.stringify({ ...entry, startedAt: `2026-12-21T0${index}:00:00.000Z` }), "utf8");
+  const { stats, markdownPath } = await renderReport({ shiftId: "report-test", runsDir: directory });
+  assert.equal(stats.bestScore, 0.72);
+  assert.ok(Math.abs((stats.bestDelta ?? 0) - 0.07) < 1e-12);
+  const markdown = await readFile(markdownPath, "utf8");
+  assert.match(markdown, /\| run-002 .*\| 2\/2 \|/);
+  assert.match(markdown, /likely optimistic/);
+  assert.match(markdown, /Inspect run-003/);
+}));
+
 test("empty report explicitly records zero failures and baseline/dashboard sections", async () => withTemp(async (directory) => {
   const result = await renderReport({ shiftId: "empty", runsDir: directory });
   const html = await readFile(result.htmlPath, "utf8");

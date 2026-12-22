@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Analyst, hypothesisFingerprint, OmegaReceiptMemory, parseHypothesis, type ReceiptMemory } from "../src/crew/analyst.ts";
+import { createTirionModelRunner, type OmegaRunEvidence } from "../src/crew/tirion-model.ts";
 import { Engineer } from "../src/crew/engineer.ts";
 import { MorningEditor, parseMorningBrief, validateMorningBrief } from "../src/crew/morning-editor.ts";
 import { DurableWorkflow, type WorkflowServices } from "../src/crew/workflow.ts";
@@ -46,6 +47,7 @@ function makeServices(counts: { propose: number; edit: number; commit: number; c
   return {
     async propose() { counts.propose += 1; return hypothesis; },
     async edit() { counts.edit += 1; },
+    async resetWorktree() {},
     async commit() { counts.commit += 1; return `commit-${counts.commit}`; },
     async changedFiles() { counts.changed += 1; return ["target/train.py"]; },
     async verify() { counts.verify += 1; return verify(); },
@@ -239,4 +241,53 @@ test("workflow waits the configured interval before every runner poll", async ()
     await new DurableWorkflow(services).run({ ...workflowInput(directory, services), pollIntervalMs: 30_000 });
     assert.deepEqual(sleeps, [30_000, 30_000, 30_000]);
   } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test("workflow resets to a known commit, blocks scope violations before commit, and retries once", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "epochshift-scope-"));
+  try {
+    const count = counters();
+    const services = makeServices(count);
+    const resets: string[] = [];
+    services.resetWorktree = async (_directory, commitSha) => { resets.push(commitSha); };
+    services.changedFiles = async () => count.edit === 1 ? ["target/evaluate.py", "target/train.py"] : ["target/train.py"];
+    const result = await new DurableWorkflow(services).run({ ...workflowInput(directory, services), baseRunId: "run-000" });
+    assert.equal(result.receipt?.outcome, "READY_FOR_REVIEW");
+    assert.equal(result.receipt?.attempt, 1);
+    assert.equal(result.receipt?.baseRunId, "run-000");
+    assert.equal(count.commit, 1);
+    assert.deepEqual(resets, ["base-0", "base-0"]);
+    assert.equal(result.checkpoint.bestCommitSha, "commit-1");
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test("gate revision keeps the committed candidate as its starting point", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "epochshift-gate-revision-"));
+  try {
+    const count = counters();
+    const services = makeServices(count, () => passedVerification, () => ({ status: count.sonar === 1 ? "ERROR" : "OK", commitSha: "sha", failedConditions: ["fix line 9"], checkedAt: new Date().toISOString() }));
+    const resets: string[] = [];
+    services.resetWorktree = async (_directory, commitSha) => { resets.push(commitSha); };
+    const result = await new DurableWorkflow(services).run(workflowInput(directory, services));
+    assert.equal(result.receipt?.outcome, "READY_FOR_REVIEW");
+    assert.deepEqual(resets, ["base-0", "commit-1"]);
+    assert.equal(result.checkpoint.bestCommitSha, "commit-2");
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test("analyst runs through Omega, sees code and history, and corrects one bad answer", async () => {
+  const prompts: string[] = [];
+  const evidence: OmegaRunEvidence[] = [];
+  const { fingerprint: _fingerprint, ...proposal } = hypothesis;
+  const runner = createTirionModelRunner(async (_command, args) => {
+    prompts.push(args[args.indexOf("-p") + 1] ?? "");
+    return { stdout: JSON.stringify({ final_text: prompts.length === 1 ? "not json" : JSON.stringify(proposal) }), stderr: "" };
+  }, { onRun: async (entry) => { evidence.push(entry); } });
+  const result = await new Analyst(new MemoryFixture(), runner).propose({ model: "tirion", allowedEditPaths: ["target/train.py"], receipts: [], seenFingerprints: [], currentSource: "learning_rate=0.08" });
+  assert.equal(result.fingerprint, hypothesis.fingerprint);
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[0] ?? "", /learning_rate=0\.08/);
+  assert.match(prompts[1] ?? "", /rejectedAnswerReason\\*":\\*"[^n]/);
+  assert.equal(evidence.length, 2);
+  assert.ok(evidence.every((entry) => entry.runId && entry.traceId));
 });

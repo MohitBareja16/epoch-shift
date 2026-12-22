@@ -11,7 +11,7 @@
   "slotIntervalMinutes": 20,
   "maxRevisionsPerRun": 1,
   "allowedEditPaths": ["target/train.py"],
-  "frozenPaths": ["target/prepare_split.py", "target/evaluate.py"],
+  "frozenPaths": ["target/prepare_split.py", "target/evaluate.py", "target/score.py", "target/run_experiment.py", "target/path_safety.py", "target/synthetic_fixture.py"],
   "sonarqube": {
     "hostUrl": "https://sonarcloud.io",
     "projectKey": "MohitBareja16_epoch-shift",

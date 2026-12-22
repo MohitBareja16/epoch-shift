@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { verifyRun } from "../src/gates/verifier.ts";
 import { SonarQubeGate } from "../src/gates/sonarqube.ts";
-import { GitHubDraftPullRequest } from "../src/gates/github-pr.ts";
+import { GitHubDraftPullRequest, pullRequestText } from "../src/gates/github-pr.ts";
 import { WorktreeManager } from "../src/worktree.ts";
 import type { EpochShiftConfig, MetricPayload } from "../src/types.ts";
 import type { CommandExecutor } from "../src/runners/adapter.ts";
@@ -51,6 +51,32 @@ test("V2 rejects secret-like diff content and Python syntax errors", async () =>
   const syntax = await runVerifier(directory, ["target/train.py"], metrics(), { source: "def broken(:\n" });
   assert.match(syntax.errors.join(" "), /V2 Python syntax/);
 }));
+
+test("V2 allows ordinary words such as risk-adjusted and ignores removed lines", async () => withTemp(async (directory) => {
+  const patch = "+# risk-adjusted-hazard-score for task-specific mask-based folds\n-KGAT_abcdefghijklmnopqrstuv\n";
+  assert.equal((await runVerifier(directory, ["target/train.py"], metrics(), { gitDiff: async () => patch })).passed, true);
+}));
+
+test("PR text reports verified numbers and cannot mention GitHub users", () => {
+  const hypothesis = { id: "h", title: "Tune @octocat", category: "regularization" as const, rationale: "Gap", expectedDirection: "increase" as const, plannedChange: "l2=1", targetFiles: ["target/train.py"], fingerprint: "f" };
+  const { title, body } = pullRequestText({ runId: "run-003", baseRunId: "run-001", hypothesis, metrics: metrics(), metricName: "harrell_c_index", baselineScore: 0.7, delta: 0.0123, overfitGap: 0.1 });
+  assert.match(title, /run-003.*\+0\.0123/);
+  assert.match(body, /builds on run-001/);
+  assert.doesNotMatch(title + body, /@octocat/);
+});
+
+test("SonarQube recovers from a transient network error", async () => {
+  let calls = 0;
+  let clock = 0;
+  const check = sonar(async (input) => {
+    calls += 1;
+    if (calls === 1) throw new Error("network blip");
+    const url = String(input);
+    if (url.includes("project_pull_requests")) return jsonResponse({ pullRequests: [{ key: "17", commit: { sha: "abc123" } }] });
+    return url.includes("qualitygates") ? jsonResponse({ projectStatus: { status: "OK" } }) : jsonResponse({ issues: [] });
+  }, { now: () => clock, sleep: async () => { clock += 1; } });
+  assert.equal((await check.check()).result.status, "OK");
+});
 
 test("V3 rejects missing or mismatched metrics schema", async () => withTemp(async (directory) => {
   const missing = await runVerifier(directory, ["target/train.py"], null);
