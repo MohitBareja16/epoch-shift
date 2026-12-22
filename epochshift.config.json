@@ -11,7 +11,7 @@
   "slotIntervalMinutes": 20,
   "maxRevisionsPerRun": 1,
   "allowedEditPaths": ["target/train.py"],
-  "frozenPaths": ["target/prepare_split.py", "target/evaluate.py", "target/score.py", "target/run_experiment.py", "target/path_safety.py", "target/synthetic_fixture.py"],
+  "frozenPaths": ["target/prepare_split.py", "target/evaluate.py", "target/score.py", "target/diagnostics.py", "target/explain.py", "target/run_experiment.py", "target/path_safety.py", "target/synthetic_fixture.py"],
   "sonarqube": {
     "hostUrl": "https://sonarcloud.io",
     "projectKey": "MohitBareja16_epoch-shift",
@@ -39,6 +39,10 @@
     "enableInternet": false,
     "pollTimeoutSeconds": 1800,
     "pollIntervalSeconds": 30
+  },
+  "wandb": {
+    "enabled": true,
+    "project": "epochshift"
   },
   "models": {
     "analyst": "tirion",

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Analyst, hypothesisFingerprint, OmegaReceiptMemory, parseHypothesis, type ReceiptMemory } from "../src/crew/analyst.ts";
 import { createTirionModelRunner, type OmegaRunEvidence } from "../src/crew/tirion-model.ts";
+import { buildLessons, memoryLine, pastFailures } from "../src/crew/lessons.ts";
 import { Engineer } from "../src/crew/engineer.ts";
 import { MorningEditor, parseMorningBrief, validateMorningBrief } from "../src/crew/morning-editor.ts";
 import { DurableWorkflow, type WorkflowServices } from "../src/crew/workflow.ts";
@@ -100,12 +101,13 @@ test("engineer sends bounded shell-free Tirion prompt with retry feedback", asyn
     assert.equal(options.timeout, 5000);
     return { stdout: "{}", stderr: "" };
   });
-  await engineer.edit({ worktreeDir: "/tmp/worktree", hypothesis, allowedEditPaths: ["target/train.py"], frozenPaths: ["target/evaluate.py"], retryFeedback: "Fix the split hash mismatch", timeoutMs: 5000 });
+  await engineer.edit({ worktreeDir: "/tmp/worktree", hypothesis, allowedEditPaths: ["target/train.py"], frozenPaths: ["target/evaluate.py"], retryFeedback: "Fix the split hash mismatch", pastFailures: ["run-004, stopped at quality gate: unused import"], timeoutMs: 5000 });
   assert.equal(command, "tirion");
   assert.ok(args.includes("--access") && args.includes("workspace"));
   assert.equal(args[args.indexOf("--format") + 1], "result-json");
   assert.ok(args.includes("--ephemeral"));
   assert.ok(args[args.indexOf("-p") + 1].includes("Fix the split hash mismatch"));
+  assert.match(args[args.indexOf("-p") + 1] ?? "", /do not repeat them: run-004/);
 });
 
 test("morning editor offline response cannot add numeric values", async () => {
@@ -290,4 +292,33 @@ test("analyst runs through Omega, sees code and history, and corrects one bad an
   assert.match(prompts[1] ?? "", /rejectedAnswerReason\\*":\\*"[^n]/);
   assert.equal(evidence.length, 2);
   assert.ok(evidence.every((entry) => entry.runId && entry.traceId));
+});
+
+function finishedRun(runId: string, outcome: RunReceipt["outcome"], score: number | null, delta: number | null, extra: Partial<RunReceipt> = {}): RunReceipt {
+  return {
+    schemaVersion: 1, shiftId: "s", runId, attempt: 0, outcome, hypothesis: outcome === "BASELINE" ? null : { ...hypothesis, title: `Idea ${runId}` }, branch: "b", commitSha: null, changedFiles: [], runnerHandle: null,
+    metrics: score === null ? null : { schemaVersion: 1, runId, splitHash: "split", seed: 42, metricName: "harrell_c_index", cvScore: score, trainScore: score + 0.1, foldScores: [score, score], durationSeconds: 1, modelFamily: "fixture", featureCount: 2 },
+    baselineScore: 0.6, previousBestScore: 0.6, deltaFromBest: delta, overfitGap: 0.1, verifierErrors: [], sonarGate: null, draftPrUrl: null, startedAt: `2026-12-22T0${runId.at(-1)}:00:00.000Z`, finishedAt: "2026-12-22T09:00:00.000Z", durationSeconds: 1, honestNote: "Kernel crashed", baseRunId: "run-000", ...extra,
+  };
+}
+
+test("lessons carry outcomes, failures, and the learning curve into the next proposal", async () => {
+  const receipts = [
+    finishedRun("run-000", "BASELINE", 0.6, 0), finishedRun("run-001", "READY_FOR_REVIEW", 0.62, 0.02), finishedRun("run-002", "DISCARDED_NO_GAIN", 0.58, -0.04), finishedRun("run-003", "BLOCKED_RUNNER", null, null),
+    finishedRun("run-004", "BLOCKED_GATE", 0.63, 0.01, { sonarGate: { status: "ERROR", commitSha: "c", checkedAt: "", failedConditions: ["target/train.py:9: unused import"] } }),
+  ];
+  const curves = { roc: { auc: 0.7, x: [], y: [] }, cvInterval: [0.6, 0.64], learningCurve: { iterations: [1, 20, 60], train: [0.7, 0.6, 0.5], validation: [0.7, 0.64, 0.67] }, importance: [{ name: "AGE", drop: 0.02 }] } as unknown as Parameters<typeof buildLessons>[2];
+  const lessons = buildLessons(receipts, "run-001", curves);
+  assert.deepEqual(lessons.runs.map((run) => run.lesson.split(/[.:]/)[0]), ["Starting point", "It worked and is already in currentSource", "It lowered the score", "The idea was never fairly tested, so it is still open", "The idea scored well but was rejected for another reason, so it is worth retrying without that problem"]);
+  assert.equal(lessons.categories.regularization, "4 tried, 1 accepted, best change +0.0200");
+  assert.match(JSON.stringify(lessons.currentModel), /"validationLossLowestAt":20.*later iterations overfit.*AGE/);
+  assert.deepEqual(pastFailures(receipts).map((line) => line.slice(0, 7)), ["run-003", "run-004"]);
+  assert.match(memoryLine(receipts[2] as RunReceipt, receipts), /run-002 outcome: Idea run-002 -> No gain\..*lowered the score/);
+  let prompt = "";
+  const { fingerprint: _fingerprint, ...proposal } = hypothesis;
+  const runner = createTirionModelRunner(async (_command, args) => { prompt = args[args.indexOf("-p") + 1] ?? ""; return { stdout: JSON.stringify({ final_text: JSON.stringify({ ...proposal, basedOnRuns: ["run-001", "run-001", "run-099", 7] }) }), stderr: "" }; });
+  const result = await new Analyst(new MemoryFixture(), runner).propose({ model: "tirion", allowedEditPaths: ["target/train.py"], receipts, lessons, seenFingerprints: [] });
+  assert.match(prompt, /unused import/);
+  assert.match(prompt, /validationLossLowestAt/);
+  assert.deepEqual(result.basedOnRuns, ["run-001"]);
 });

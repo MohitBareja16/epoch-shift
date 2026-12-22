@@ -23,7 +23,7 @@ flowchart LR
 
 Each candidate is built on the best accepted run so far, so gains accumulate; its draft PR against `main` therefore contains the accepted changes before it. The Analyst and Morning Editor run on the Omega runtime with Tirion as their model provider, and their Omega run and trace IDs are written to `events.jsonl`.
 
-The editable `target/train.py` does not grade itself: the frozen `target/run_experiment.py` and `target/score.py` load labels and folds before it starts, then recompute the score from its out-of-fold predictions. This catches a wrong or inflated score. It cannot detect every form of leakage inside the features, so review the diff before merging.
+The editable `target/train.py` does not grade itself: the frozen `target/run_experiment.py` and `target/score.py` load labels and folds before it starts, then recompute the score from its out-of-fold predictions. It also writes `diagnostics.json`, the binned ROC, precision-recall, calibration and survival curves shown in the Morning Report. This catches a wrong or inflated score. It cannot detect every form of leakage inside the features, so review the diff before merging.
 
 A run checkpoints every durable step. On resume, a live PID blocks a second controller; a dead PID is taken over and an already-submitted runner is reattached rather than submitted again.
 
@@ -47,6 +47,20 @@ npm run shift:resume
 npm run shift:status
 npm run shift:report
 ```
+
+### Learning during the night
+
+Before each idea, the Analyst receives what every finished run changed, measured and taught, which kinds of idea have paid off, and the current model's learning curve and top features. Outcomes are also stored in Omega memory. Each idea names the runs it came from (`basedOnRuns`), which the report shows. The Engineer receives the problems that blocked earlier runs, so it can avoid repeating them.
+
+### Weights & Biases
+
+Set `wandb.enabled` in `epochshift.config.json` and run `wandb login` once. After every run the controller uploads scores, fold scores, the learning curve and evaluation charts, grouped by shift, plus one overview run for the night. Uploads happen from the controller because Kaggle kernels run without internet. An outage never stops a shift; missed runs are sent after the next one. To upload an older shift:
+
+```bash
+npm run shift:wandb -- --shift <shift-id>
+```
+
+Only aggregates are sent: no patient rows, predictions, source code, hostname or git details. Feature names, idea text and draft PR links are included.
 
 Preview the Morning Report with clearly labelled demo data, written outside `runs/`:
 

@@ -7,6 +7,7 @@ import { appendEvent } from "./logger.ts";
 import { loadCheckpoint, saveCheckpoint } from "./checkpoint.ts";
 import { writeReceiptFile, type WorkflowServices } from "./crew/workflow.ts";
 import { Analyst, OmegaReceiptMemory } from "./crew/analyst.ts";
+import { buildLessons, memoryLine, pastFailures } from "./crew/lessons.ts";
 import { Engineer } from "./crew/engineer.ts";
 import { MorningEditor } from "./crew/morning-editor.ts";
 import { createTirionModelRunner } from "./crew/tirion-model.ts";
@@ -17,6 +18,8 @@ import { KaggleRunner } from "./runners/kaggle-runner.ts";
 import { verifyRun } from "./gates/verifier.ts";
 import { GitHubDraftPullRequest, pullRequestText } from "./gates/github-pr.ts";
 import { SonarQubeGate } from "./gates/sonarqube.ts";
+import { loadDiagnostics } from "./report/diagnostics.ts";
+import { trackShift } from "./tracking/shift-tracking.ts";
 import { renderReport, summarizeExperiments, summarizeReport } from "./report/render.ts";
 import type { EpochShiftConfig, GateResult, MetricPayload, RunReceipt, RunnerAdapter } from "./types.ts";
 
@@ -104,6 +107,20 @@ async function ensureBaseline(config: EpochShiftConfig, runner: RunnerAdapter, r
   await appendEvent(config.shiftId, { runId, role: "system", event: "baseline_recorded", step: "RECEIPT_WRITTEN", detail: { splitHash: metrics.splitHash, score: metrics.cvScore } }, runsDir);
 }
 
+/** Store what happened, not only what was proposed. Memory helps the next idea but must not stop the shift. */
+async function rememberOutcome(memory: OmegaReceiptMemory, receipt: RunReceipt, receipts: RunReceipt[]): Promise<void> {
+  try { await memory.remember(memoryLine(receipt, receipts)); }
+  catch (error) { console.error(`Omega memory was not updated: ${error instanceof Error ? error.message : String(error)}`); }
+}
+
+async function uploadToWandb(config: EpochShiftConfig): Promise<void> {
+  if (!config.wandb?.enabled) throw new Error("Set wandb.enabled to true in epochshift.config.json first");
+  const receipts = await loadReceipts(config.shiftId, "runs");
+  if (receipts.length === 0) throw new Error(`Shift ${config.shiftId} has no receipts to upload`);
+  if (!await trackShift({ config, receipts, runsDir: "runs", overview: true })) throw new Error("Upload to W&B failed");
+  console.log(`Shift ${config.shiftId} is in W&B project ${config.wandb.project}. Links: runs/${config.shiftId}/wandb.json`);
+}
+
 async function runShift(config: EpochShiftConfig, args: CliArgs, resume: boolean): Promise<void> {
   const runsDir = "runs";
   const lock = await acquireLock(join(runsDir, config.shiftId, "shift.lock"));
@@ -114,6 +131,8 @@ async function runShift(config: EpochShiftConfig, args: CliArgs, resume: boolean
     await ensureBaseline(config, runner, runsDir, config.seed);
     let checkpoint = await loadCheckpoint(config.shiftId, runsDir);
     if (!checkpoint?.baseline) throw new Error("Baseline checkpoint was not created");
+    const tracking = !synthetic && !args.flags.has("--offline");
+    if (tracking) await trackShift({ config, receipts: await loadReceipts(config.shiftId, runsDir), runsDir, overview: false });
     const startTime = Date.now();
     const maxIterations = Number(args.options.get("--max-iterations") ?? config.maxIterations);
     let completedCandidates = Math.max(0, checkpoint.completedRunIds.length - 1);
@@ -135,17 +154,21 @@ async function runShift(config: EpochShiftConfig, args: CliArgs, resume: boolean
         cwd: resolvePath(worktreeDir),
         onRun: (evidence) => appendEvent(config.shiftId, { runId, role: "analyst", event: "omega_agent_run", step: "PLANNED", detail: { ...evidence } }, runsDir),
       }) : undefined;
-      const analyst = new Analyst(new OmegaReceiptMemory(join(runsDir, config.shiftId, "omega-memory.json")), analystModelRunner);
+      const memory = new OmegaReceiptMemory(join(runsDir, config.shiftId, "omega-memory.json"));
+      const analyst = new Analyst(memory, analystModelRunner);
+      const bestRunId = checkpoint.bestRunId ?? "run-000";
+      const bestCurves = await loadDiagnostics(join(runsDir, config.shiftId), receipts.find((receipt) => receipt.runId === bestRunId));
       const engineer = new Engineer();
       const prClient = new GitHubDraftPullRequest();
       const services: WorkflowServices = {
         propose: async (proposalInput) => analyst.propose({
+          lessons: buildLessons(proposalInput.receipts, bestRunId, bestCurves),
           currentSource: await git(["show", `${baseSha}:${config.allowedEditPaths[0]}`]),
           metric: { name: config.metricName, direction: config.metricDirection, minDelta: config.minDelta, bestScore: checkpoint?.bestScore ?? 0, bestRunId: baseRunId },
            model: config.models.analyst, allowedEditPaths: config.allowedEditPaths, receipts: proposalInput.receipts, seenFingerprints: proposalInput.seenFingerprints, offline: args.flags.has("--offline") || synthetic }),
         edit: async (editInput) => {
           await appendEvent(config.shiftId, { runId, role: "engineer", event: "tirion_started", step: "CODE_EDITED", detail: { attempt: editInput.attempt, targetFiles: editInput.hypothesis.targetFiles } }, runsDir);
-          await engineer.edit({ worktreeDir: editInput.worktreeDir, hypothesis: editInput.hypothesis, allowedEditPaths: config.allowedEditPaths, frozenPaths: config.frozenPaths, retryFeedback: editInput.retryFeedback, access: config.models.tirionAccess, timeoutMs: config.local?.runTimeoutSeconds ? config.local.runTimeoutSeconds * 1000 : 120_000 });
+          await engineer.edit({ worktreeDir: editInput.worktreeDir, hypothesis: editInput.hypothesis, allowedEditPaths: config.allowedEditPaths, frozenPaths: config.frozenPaths, retryFeedback: editInput.retryFeedback, pastFailures: pastFailures(receipts), access: config.models.tirionAccess, timeoutMs: config.local?.runTimeoutSeconds ? config.local.runTimeoutSeconds * 1000 : 120_000 });
         },
         resetWorktree: (directory, commitSha) => resetWorktree(directory, commitSha),
         commit: async (directory, allowedPaths) => {
@@ -180,9 +203,13 @@ async function runShift(config: EpochShiftConfig, args: CliArgs, resume: boolean
       const workflow = new DurableWorkflow(services);
       const result = await workflow.run({ shiftId: config.shiftId, runId, baseSha, baseRunId, worktreeDir, artifactDir: join(runsDir, config.shiftId, "artifacts", runId), branch, startedAt: new Date().toISOString(), baselineScore: checkpoint.baseline.score, bestScore: checkpoint.bestScore ?? checkpoint.baseline.score, receipts, services, runsDir, allowedEditPaths: config.allowedEditPaths, frozenPaths: config.frozenPaths, seed: config.seed, maxRevisionsPerRun: config.maxRevisionsPerRun, pollIntervalMs: runner.kind === "kaggle" && config.kaggle ? config.kaggle.pollIntervalSeconds * 1000 : 1000 });
       completedCandidates += 1;
+      const finished = await loadReceipts(config.shiftId, runsDir);
+      if (result.receipt) await rememberOutcome(memory, result.receipt, finished);
+      if (tracking) await trackShift({ config, receipts: finished, runsDir, overview: false });
       if (result.checkpoint.activeRun) break;
       if (completedCandidates < maxIterations && config.slotIntervalMinutes > 0) await new Promise((resolve) => setTimeout(resolve, config.slotIntervalMinutes * 60_000));
     }
+    if (tracking) await trackShift({ config, receipts: await loadReceipts(config.shiftId, runsDir), runsDir, overview: true });
     try {
       await report(config, args);
     } catch (error) {
@@ -218,8 +245,8 @@ async function report(config: EpochShiftConfig, args: CliArgs): Promise<void> {
 
 export async function main(argv = process.argv.slice(2)): Promise<void> {
   const args = parseArgs(argv);
-  if (!["start", "resume", "status", "report"].includes(args.command)) {
-    console.log("Usage: epochshift <start|resume|status|report> [--config path] [--shift id] [--synthetic] [--offline]");
+  if (!["start", "resume", "status", "report", "wandb"].includes(args.command)) {
+    console.log("Usage: epochshift <start|resume|status|report|wandb> [--config path] [--shift id] [--synthetic] [--offline]");
     return;
   }
   const config = await loadConfig(args.options.get("--config") ?? "epochshift.config.json");
@@ -228,6 +255,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   if (shiftId) config.shiftId = shiftId;
   if (args.command === "status") return status(config.shiftId);
   if (args.command === "report") return report(config, args);
+  if (args.command === "wandb") return uploadToWandb(config);
   return runShift(config, args, args.command === "resume");
 }
 

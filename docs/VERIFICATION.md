@@ -17,7 +17,7 @@ Every run must pass these checks **in order**. First failure short-circuits and 
 | **V5** | **Split integrity (leakage guard)** | `metrics.splitHash === baseline.splitHash` and `metrics.metricName === config.metricName` and `metrics.seed === config.seed`. | `BLOCKED_INVALID_METRICS` |
 | **V6** | **Improvement threshold** | For `maximize`: `delta = cvScore - bestScore >= minDelta`. For `minimize`: `delta = bestScore - cvScore >= minDelta`. | `DISCARDED_NO_GAIN` |
 
-Before V3, the frozen `target/score.py` recomputes `cvScore`, `foldScores`, and `splitHash` from `candidate/oof.csv`. If the trainer's own `cvScore` disagrees, or any subject is missing, no `metrics.json` is written and the run is `BLOCKED_RUNNER`.
+Before V3, the frozen `target/score.py` recomputes `cvScore`, `foldScores`, and `splitHash` from `candidate/oof.csv`. If the trainer's own `cvScore` disagrees, or any subject is missing, no `metrics.json` is written and the run is `BLOCKED_RUNNER`. It then writes `diagnostics.json` for the report; a failure there is logged and never changes the outcome.
 
 ### Overfitting Diagnostics (Logged, Not Auto-Blocked)
 * Compute `overfitGap` = `trainScore - cvScore` (for `maximize`) or `cvScore - trainScore` (for `minimize`).

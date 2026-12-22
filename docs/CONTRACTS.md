@@ -24,6 +24,7 @@ export interface EpochShiftConfig {
   maxRevisionsPerRun: number;          // default 1 (never unbounded)
   allowedEditPaths: string[];          // e.g. ["target/train.py"]
   frozenPaths: string[];               // e.g. ["target/prepare_split.py", "target/evaluate.py"]
+  wandb?: { enabled: boolean; project: string; entity?: string };  // optional experiment tracking
   sonarqube: {
     hostUrl: string;                   // "https://sonarcloud.io"
     projectKey: string;                // "MohitBareja16_epoch-shift"
@@ -104,6 +105,7 @@ export interface ExperimentHypothesis {
   plannedChange: string;               // exact edit instruction for Tirion
   targetFiles: string[];               // subset of config.allowedEditPaths
   fingerprint: string;                 // SHA-256 of normalized (category + plannedChange)
+  basedOnRuns?: string[];              // earlier runs whose results led to this idea
 }
 ```
 

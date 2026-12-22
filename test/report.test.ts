@@ -30,9 +30,9 @@ test("charts gracefully render no-run and single-run cases with descriptions", (
   assert.match(trainValidationGapChart([]), /No experiment runs recorded/);
   assert.match(shiftTimelineChart([]), /No timeline events recorded/);
   const one = receipt("run-000", "BASELINE", 0.65);
-  assert.match(cvProgressionChart([one], 0.65), /title="run-000: Starting model/);
+  assert.match(cvProgressionChart([one], 0.65), /aria-label="run-000: Starting model/);
   assert.match(trainValidationGapChart([one]), /Train vs\. validation gap/);
-  assert.match(shiftTimelineChart([{ label: "run-000", startedAt: one.startedAt, finishedAt: one.finishedAt, outcome: one.outcome }]), /title="run-000: Baseline/);
+  assert.match(shiftTimelineChart([{ label: "run-000", startedAt: one.startedAt, finishedAt: one.finishedAt, outcome: one.outcome }]), /data-tip="run-000: Baseline/);
 });
 
 test("charts render all-failed and mixed outcome statuses", () => {
@@ -47,7 +47,7 @@ test("charts render all-failed and mixed outcome statuses", () => {
   assert.match(chart, /stroke-dasharray/);
 });
 
-test("renderer writes self-contained dark HTML and Markdown including corrupt receipt warning", async () => withTemp(async (directory) => {
+test("renderer writes self-contained HTML and Markdown including corrupt receipt warning", async () => withTemp(async (directory) => {
   const shiftDir = join(directory, "report-test");
   const receiptDir = join(shiftDir, "receipts");
   await mkdir(receiptDir, { recursive: true });
@@ -65,7 +65,8 @@ test("renderer writes self-contained dark HTML and Markdown including corrupt re
   assert.match(html, /what went wrong/);
   assert.match(html, /MISSING\/CORRUPT RECEIPT/);
   assert.match(html, /Crash recovery and audit integrity/);
-  assert.doesNotMatch(html, /<script|https?:\/\/.*(?:cdn|unpkg)/i);
+  assert.equal(html.match(/<script/g)?.length, 1);
+  assert.doesNotMatch(html, /<script[^>]*src|<link|@import|url\(|https?:\/\//i);
   assert.match(markdown, /What went wrong/);
   assert.match(markdown, /MISSING\/CORRUPT RECEIPT/);
   assert.equal(result.stats.recoveries, 1);
@@ -114,7 +115,7 @@ test("empty report explicitly records zero failures and baseline/dashboard secti
   const html = await readFile(result.htmlPath, "utf8");
   assert.match(html, /0 failures recorded — verify logs for completeness\./);
   assert.match(html, /Best CV score/);
-  assert.match(html, /Next night's queue/);
+  assert.match(html, /Next night&#39;s queue/);
 }));
 
 test("report explains results in plain words, lists every failure, and escapes model text", async () => withTemp(async (directory) => {
@@ -136,4 +137,35 @@ test("report explains results in plain words, lists every failure, and escapes m
   assert.match(html, /It would have gained \+0\.0100/);
   assert.match(html, /all 2 accepted changes/);
   assert.doesNotMatch(html, /<img src=x>|href="javascript:|BLOCKED_GATE|READY_FOR_REVIEW|Demo data/);
+}));
+
+function diagnosticsFixture(cvScore: number): Record<string, unknown> {
+  const curve = { x: [0, 0.5, 1], y: [0, 0.7, 1] };
+  return {
+    schemaVersion: 1, runId: "run-001", splitHash: "split-a", cvScore, patients: 40, events: 20, cvInterval: [0.6, 0.8],
+    roc: { ...curve, auc: 0.712 }, pr: { ...curve, ap: 0.69, prevalence: 0.5 }, calibration: null,
+    distribution: { edges: [0, 0.5, 1], noEvent: [0.6, 0.4], event: [0.3, 0.7] },
+    survival: { days: [0, 100], groups: [{ label: "Low risk", patients: 20, survival: [1, 0.8] }, { label: "High risk", patients: 20, survival: [1, 0.2] }] },
+    confusion: { truePositive: 12, falsePositive: 8, falseNegative: 8, trueNegative: 12 },
+    training: { learningCurve: { iterations: [1, 2, 3], train: [0.7, 0.6, 0.5], validation: [0.7, 0.65, 0.68] }, importance: { folds: 5, features: [{ name: "<img src=x>", drop: 0.02 }] } },
+  };
+}
+
+test("report draws evaluation curves that match the receipt and escapes trainer text", async () => withTemp(async (directory) => {
+  const shiftDir = join(directory, "report-test");
+  await mkdir(join(shiftDir, "receipts"), { recursive: true });
+  await mkdir(join(shiftDir, "artifacts", "run-001"), { recursive: true });
+  await writeFile(join(shiftDir, "receipts", "run-001.json"), JSON.stringify(receipt("run-001", "READY_FOR_REVIEW", 0.7)), "utf8");
+  const save = (value: unknown): Promise<void> => writeFile(join(shiftDir, "artifacts", "run-001", "diagnostics.json"), JSON.stringify(value), "utf8");
+  const render = async (): Promise<string> => readFile((await renderReport({ shiftId: "report-test", runsDir: directory })).htmlPath, "utf8");
+  await save(diagnosticsFixture(0.7));
+  const html = await render();
+  for (const expected of [/AUC 0\.712/, /Kaplan-Meier/, /Confusion matrix/, /Lowest at 2/, /95% interval 0\.600 to 0\.800/, /rankings, not probabilities/, /&lt;img src=x&gt;/]) assert.match(html, expected);
+  assert.doesNotMatch(html, /<img|NaN|undefined/);
+  await save(diagnosticsFixture(0.9));
+  assert.match(await render(), /No evaluation curves were saved for run-001/);
+  await save({ ...diagnosticsFixture(0.7), roc: { auc: 0.7, x: [0, "1"], y: [0, 1] } });
+  assert.match(await render(), /No evaluation curves were saved for run-001/);
+  await save({ ...diagnosticsFixture(0.7), training: { learningCurve: "bad" } });
+  assert.match(await render(), /does not record a loss per iteration/);
 }));

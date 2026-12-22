@@ -78,6 +78,8 @@ my-night-shift/
 │   ├── prepare_split.py     # FROZEN — generates deterministic CV folds + split_hash
 │   ├── evaluate.py          # FROZEN — computes metrics JSON + verifies split_hash
 │   ├── run_experiment.py    # FROZEN — runs train.py, then score.py
+│   ├── diagnostics.py       # FROZEN — evaluation curves for the report, binned only
+│   ├── explain.py           # FROZEN — learning curve and feature importance notes
 │   ├── score.py             # FROZEN — recomputes the score from out-of-fold predictions
 │   ├── train.py             # EDITABLE BY TIRION — baseline model & feature pipeline
 │   └── requirements.txt     # Pinned target deps

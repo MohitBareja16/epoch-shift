@@ -43,6 +43,12 @@ export interface EpochShiftConfig {
     pollTimeoutSeconds: number;
     pollIntervalSeconds: number;
   };
+  /** Optional experiment tracking in Weights & Biases. */
+  wandb?: {
+    enabled: boolean;
+    project: string;
+    entity?: string;
+  };
   models: {
     analyst: string;
     morningEditor: string;
@@ -75,6 +81,8 @@ export interface ExperimentHypothesis {
   plannedChange: string;
   targetFiles: string[];
   fingerprint: string;
+  /** Earlier runs whose results led to this idea, as named by the Analyst. */
+  basedOnRuns?: string[];
 }
 
 export type RunnerState = "submitted" | "running" | "completed" | "failed" | "cancelled" | "timed_out" | "unknown";

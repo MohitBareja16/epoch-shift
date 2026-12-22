@@ -10,6 +10,8 @@ export interface EngineerInput {
   allowedEditPaths: string[];
   frozenPaths: string[];
   retryFeedback?: string | null;
+  /** Why earlier runs in this shift were blocked. */
+  pastFailures?: string[];
   access?: "workspace" | "auto";
   timeoutMs?: number;
 }
@@ -48,7 +50,8 @@ export class Engineer {
       `Allowed edit paths: ${input.allowedEditPaths.join(", ")}`,
       `Frozen paths: ${input.frozenPaths.join(", ")}`,
       input.retryFeedback ? `Retry #1 failure feedback (address exactly): ${input.retryFeedback}` : "",
-      "Keep the train(data_dir, output_dir, seed, run_id) signature and the metrics.json fields, and write oof.csv (USUBJID, risk) with one out-of-fold prediction per training subject; a frozen scorer recomputes the score from it.",
+      input.pastFailures?.length ? `Problems that blocked earlier runs tonight; do not repeat them: ${input.pastFailures.join(" | ")}` : "",
+      "Keep the train(data_dir, output_dir, seed, run_id) signature and the metrics.json fields, and write oof.csv (USUBJID, risk) with one out-of-fold prediction per training subject; a frozen scorer recomputes the score from it. Keep the TrainingNotes calls (pass each fitted fold model and its held-out rows); they feed the morning report.",
       "Never use PROGRESS or PROGRESSDAY as predictors, and never fit a model, encoder, or imputer on the fold being predicted.",
       "Do not run commands outside the supplied worktree. Do not change frozen or unlisted files.",
     ].filter(Boolean).join("\n");

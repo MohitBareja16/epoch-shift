@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import { runAgent } from "@future-agi/omega-sdk";
 import { FileMemoryStore } from "@future-agi/omega-memory";
+import type { ShiftLessons } from "./lessons.ts";
 import type { ExperimentHypothesis, RunReceipt } from "../types.ts";
 
 const CATEGORIES: ExperimentHypothesis["category"][] = ["feature_engineering", "hyperparameter", "regularization", "model_family", "preprocessing", "ensembling"];
@@ -14,18 +15,11 @@ export interface AnalystInput {
   receipts: RunReceipt[];
   seenFingerprints: string[];
   offline?: boolean;
+  /** What earlier runs in this shift taught, computed from their receipts. */
+  lessons?: ShiftLessons;
   /** Source of the script the candidate will be built on. */
   currentSource?: string;
   metric?: { name: string; direction: string; minDelta: number; bestScore: number; bestRunId: string };
-}
-
-function summarizeReceipt(receipt: RunReceipt): Record<string, unknown> {
-  return {
-    runId: receipt.runId, builtOn: receipt.baseRunId ?? null, outcome: receipt.outcome,
-    change: receipt.hypothesis ? `${receipt.hypothesis.category}: ${receipt.hypothesis.plannedChange}` : "baseline",
-    cvScore: receipt.metrics?.cvScore ?? null, foldScores: receipt.metrics?.foldScores ?? null,
-    deltaFromBest: receipt.deltaFromBest, overfitGap: receipt.overfitGap, note: receipt.honestNote.slice(0, 400),
-  };
 }
 
 export interface ReceiptMemory {
@@ -59,7 +53,7 @@ export function hypothesisFingerprint(category: ExperimentHypothesis["category"]
   return createHash("sha256").update(`${category}\n${normalized}`, "utf8").digest("hex");
 }
 
-export function parseHypothesis(text: string, allowedFiles: string[]): ExperimentHypothesis {
+export function parseHypothesis(text: string, allowedFiles: string[], knownRunIds: string[] = []): ExperimentHypothesis {
   const parsed: unknown = JSON.parse(stripJsonFence(text));
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new Error("Analyst output must be a JSON object");
   const value = parsed as Record<string, unknown>;
@@ -71,6 +65,7 @@ export function parseHypothesis(text: string, allowedFiles: string[]): Experimen
   }
   if (value.targetFiles.length === 0) throw new Error("Analyst targetFiles must not be empty");
   const category = value.category as ExperimentHypothesis["category"];
+  const basedOnRuns = Array.isArray(value.basedOnRuns) ? [...new Set(value.basedOnRuns.filter((runId): runId is string => typeof runId === "string" && knownRunIds.includes(runId)))] : [];
   const fingerprint = hypothesisFingerprint(category, value.plannedChange as string);
   return {
     id: value.id as string,
@@ -81,6 +76,7 @@ export function parseHypothesis(text: string, allowedFiles: string[]): Experimen
     plannedChange: value.plannedChange as string,
     targetFiles: value.targetFiles as string[],
     fingerprint,
+    ...(basedOnRuns.length > 0 ? { basedOnRuns } : {}),
   };
 }
 
@@ -122,7 +118,7 @@ export class Analyst {
   }
 
   private async accept(answer: string, input: AnalystInput, memory: string[]): Promise<ExperimentHypothesis> {
-    const hypothesis = parseHypothesis(answer, input.allowedEditPaths);
+    const hypothesis = parseHypothesis(answer, input.allowedEditPaths, input.receipts.map((receipt) => receipt.runId));
     if (input.seenFingerprints.includes(hypothesis.fingerprint) || memory.some((record) => record.includes(hypothesis.fingerprint))) throw new Error("Analyst proposed a duplicate hypothesis fingerprint");
     await this.memory.remember(`${hypothesis.fingerprint}: ${hypothesis.category}: ${hypothesis.plannedChange}`);
     return hypothesis;
@@ -138,11 +134,13 @@ export class Analyst {
       model: input.model,
       instructions: [
         "Propose exactly one single-variable ML experiment. Return only one JSON object, no markdown.",
-        `Fields: id, title, rationale, plannedChange (non-empty strings); category (one of ${CATEGORIES.join(", ")}); expectedDirection (increase or decrease); targetFiles (non-empty subset of allowedEditPaths).`,
-        "The change is applied on top of currentSource, which already contains every accepted change. Base the proposal on that code and on priorRuns; do not repeat a change that was already tried, even reworded.",
+        `Fields: id, title, rationale, plannedChange (non-empty strings); category (one of ${CATEGORIES.join(", ")}); expectedDirection (increase or decrease); targetFiles (non-empty subset of allowedEditPaths); basedOnRuns (array of the runIds in lessons whose results led to this idea).`,
+        "The change is applied on top of currentSource, which already contains every accepted change. Read lessons before proposing: lessons.runs says what each finished run changed, measured, and taught; lessons.categories shows which kinds of idea have paid off; lessons.currentModel describes the model you are improving.",
+        "Let those results decide the idea, and say in the rationale which result led to it. Extend what worked, turn away from what lowered the score, and use the learning curve and top features when they are present.",
+        "Do not repeat a scored change, even reworded. An idea that was blocked may be retried if plannedChange also says how to avoid the recorded problem.",
         "Prefer changes likely to improve most folds, and address the overfit gap when it is large. Never use the outcome columns as predictors.",
       ].join(" "),
-    }, JSON.stringify({ allowedEditPaths: input.allowedEditPaths, metric: input.metric ?? null, priorRuns: input.receipts.map(summarizeReceipt), omegaMemory: memory, currentSource: input.currentSource ?? null, rejectedAnswerReason }));
+    }, JSON.stringify({ allowedEditPaths: input.allowedEditPaths, metric: input.metric ?? null, lessons: input.lessons ?? null, omegaMemory: memory, currentSource: input.currentSource ?? null, rejectedAnswerReason }));
     return typeof result.content === "string" ? result.content : JSON.stringify(result.content);
   }
 }

@@ -1,8 +1,12 @@
 import type { MorningBrief } from "../crew/morning-editor.ts";
 import type { RunReceipt } from "../types.ts";
-import { cvProgressionChart, escapeHtml, legend, runReason, shiftTimelineChart, trainValidationGapChart, type TimelineEntry } from "./charts.ts";
+import { cvProgressionChart, foldScoreChart, gainWaterfall, legend, runReason, shiftTimelineChart, statusMark, trainValidationGapChart, type TimelineEntry } from "./charts.ts";
 import { bestLineage, foldsHigher, formatChange, formatScore, headline, morningActions, outcomeLabel, plural, resultKind, runTitle, tally } from "./describe.ts";
+import type { Diagnostics } from "./diagnostics.ts";
+import { diagnosticPanels } from "./panels.ts";
+import { escapeHtml } from "./plot.ts";
 import type { ReceiptRow, ReportStats } from "./render.ts";
+import { SCRIPT, STYLE } from "./style.ts";
 
 export interface ReportView {
   rows: ReceiptRow[];
@@ -12,35 +16,17 @@ export interface ReportView {
   brief: MorningBrief;
   caveat: string;
   demo: boolean;
+  /** W&B links by "<shift>-<run>"; empty when tracking is off. */
+  trackingLinks: Record<string, string>;
+  diagnostics: { best: Diagnostics | null; baseline: Diagnostics | null };
 }
-
-const STYLE = `
-:root{color-scheme:light dark;--bg:light-dark(#fff,#16110f);--ink:light-dark(#241510,#f8ece3);--soft:light-dark(#6b5a52,#b9a89d);--line:light-dark(#e6ddd7,#3b302b);--dawn:light-dark(#ffd0a3,#3a2118);--good:light-dark(#0b7a53,#4fd09b);--bad:light-dark(#c22f2a,#ff8a80);--mute:light-dark(#75685f,#a3958b);--link:light-dark(#0b57b8,#8fc1ff)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}html{scroll-padding-top:16px}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Avenir Next","Segoe UI Variable Text","Segoe UI",Ubuntu,system-ui,sans-serif;overflow-x:clip}
-header,section,footer{padding-inline:max(16px,calc((100vw - 1160px)/2))}
-header{background:var(--dawn);padding-block:32px 28px}section{padding-block:36px 0}footer{padding-block:36px 48px;color:var(--soft);font-size:14px}
-h1{font-size:clamp(30px,4.6vw,50px);line-height:1.06;letter-spacing:-.02em;margin:0;max-width:20ch;text-wrap:balance}h2{font-size:24px;line-height:1.2;margin:0 0 14px}h3{font-size:17px;margin:0}p{margin:0;max-width:70ch}
-a{color:var(--link)}a:focus-visible,tr:focus-visible{outline:3px solid var(--link);outline-offset:3px}
-.when{margin-bottom:14px;max-width:none}.sum{margin-top:12px;font-size:18px}.demo{background:var(--ink);color:var(--bg);padding:8px max(16px,calc((100vw - 1160px)/2));font-weight:600}
-.facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin:22px 0 0}.facts dt{font-size:14px}.facts dd{margin:0;font-size:26px;font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums}
-.progress{margin:18px 0 0}.plot{position:relative;height:clamp(250px,34vw,340px);margin-bottom:30px}.plot svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}.best{fill:none;stroke:var(--ink);stroke-width:3;stroke-linejoin:round}.base{stroke:var(--ink);stroke-width:1.5;opacity:.45}
-.point{position:absolute;width:28px;height:28px;margin:-14px;display:grid;place-items:center;color:var(--ink);text-decoration:none}.point b{position:absolute;bottom:25px;font-size:15px;font-variant-numeric:tabular-nums}.point:hover .mark{scale:1.3}
-.mark{display:inline-block;width:14px;height:14px;border-radius:50%;flex:none}.mark.accepted{background:var(--good);box-shadow:0 0 0 2px var(--bg)}.mark.baseline{background:var(--ink)}.mark.no-gain{border:3px solid var(--mute);background:var(--bg)}.mark.blocked{border-radius:0;background:linear-gradient(45deg,transparent 40%,var(--bad) 40% 60%,transparent 60%),linear-gradient(-45deg,transparent 40%,var(--bad) 40% 60%,transparent 60%)}
-.tick{position:absolute;top:calc(100% + 6px);translate:-50% 0;font-size:13px}figcaption{font-size:14px;max-width:80ch}.legend{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:14px;margin:18px 0 0}.legend span{display:inline-flex;align-items:center;gap:7px}
-.todo{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:24px}.todo li{border-top:3px solid var(--ink);padding-top:12px}.todo p{margin:6px 0 8px;overflow-wrap:anywhere}
-.chain{list-style:none;margin:0;padding:0}.chain li{display:grid;grid-template-columns:110px minmax(0,1fr);gap:4px 20px;padding:14px 0;border-top:1px solid var(--line)}.chain b{font-size:22px;color:var(--good);font-variant-numeric:tabular-nums;line-height:1.3}.chain p{color:var(--soft)}
-table{width:100%;border-collapse:collapse}th{text-align:left;font-size:14px;font-weight:600;color:var(--soft);padding:0 14px 8px 0;vertical-align:bottom}td{border-top:1px solid var(--line);padding:12px 14px 12px 0;vertical-align:top}.n{font-variant-numeric:tabular-nums;white-space:nowrap}td p{font-size:15px;color:var(--soft);overflow-wrap:anywhere}td.result{white-space:nowrap;font-weight:600}td.result .mark{margin-right:8px;vertical-align:-2px}tr:target{background:var(--dawn)}
-.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:36px 48px}.gaps{list-style:none;margin:12px 0 0;padding:0}.gaps li{display:grid;grid-template-columns:62px minmax(0,1fr) 48px;gap:12px;align-items:center;font-size:14px;padding:4px 0;font-variant-numeric:tabular-nums}.gaps b{text-align:right}.track{position:relative;height:14px}.span{position:absolute;top:5px;height:4px;background:var(--line)}.end{width:12px;height:12px;border-radius:50%;display:inline-block}.track .end{position:absolute;top:1px;margin-left:-6px}.end.cv{background:var(--link)}.end.train{border:3px solid var(--mute);background:var(--bg)}
-.lane{position:relative;height:44px;background:light-dark(#f5efeb,#241c19)}.lane i{position:absolute;top:8px;bottom:8px;border-radius:3px;background:var(--mute)}.lane .accepted{background:var(--good)}.lane .blocked{background:var(--bad)}.lane .baseline,.lane .running{background:var(--ink)}.lane .crash{top:0;bottom:0;border-radius:0;background:repeating-linear-gradient(45deg,var(--ink) 0 2px,transparent 2px 7px)}.hours{position:relative;height:26px;font-size:13px;color:var(--soft)}.hours span{position:absolute;top:4px;translate:-50% 0}
-.checks{margin:14px 0 0;padding-left:20px}.checks li{padding:3px 0;overflow-wrap:anywhere}.empty{padding:24px 0;color:var(--soft)}.queue{margin:0;padding-left:22px}.queue li{padding:4px 0}.note{margin-top:14px;color:var(--soft);font-size:15px}.narrative{white-space:pre-wrap}
-@media(max-width:760px){.facts,.pair{grid-template-columns:repeat(2,minmax(0,1fr))}.pair{grid-template-columns:minmax(0,1fr)}.point b{font-size:13px}thead{display:none}tr{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--line);padding:12px 0}td{border:0;padding:2px 8px 2px 0}td.what,td.result{grid-column:1/-1}td.n::before{content:attr(data-l);display:block;font-size:13px;color:var(--soft)}td.warn{grid-column:1/-1}}
-@media(max-width:420px){.tick:nth-of-type(even){display:none}.chain li{grid-template-columns:minmax(0,1fr)}}
-@media print{.plot,tr,li{break-inside:avoid}}`;
 
 function link(url: string | null, label: string): string {
   return url && /^https?:\/\//.test(url) ? `<a href="${escapeHtml(url)}">${escapeHtml(label)}</a>` : "";
+}
+
+function card(title: string, body: string, note = ""): string {
+  return `<article class="card"><h3>${escapeHtml(title)}</h3><div>${body}</div>${note ? `<p class="note">${escapeHtml(note)}</p>` : ""}</article>`;
 }
 
 function windowText(stats: ReportStats): string {
@@ -58,14 +44,40 @@ function duration(hours: number): string {
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
-function tableRow(row: ReceiptRow, receipts: RunReceipt[]): string {
+function gapOf(receipt: RunReceipt | undefined): number | null {
+  return receipt?.metrics ? receipt.metrics.trainScore - receipt.metrics.cvScore : null;
+}
+
+function kpis(view: ReportView, best: RunReceipt | undefined): string {
+  const { stats, receipts, diagnostics } = view;
+  const baseline = receipts.find((receipt) => receipt.outcome === "BASELINE");
+  const total = receipts.filter((receipt) => receipt.outcome !== "BASELINE").length;
+  const gap = gapOf(best);
+  const before = gapOf(baseline);
+  const interval = diagnostics.best?.cvInterval;
+  const improved = stats.bestDelta !== null && stats.bestDelta > 0;
+  const tile = (label: string, value: string, detail: string): string => `<div><dt>${label}</dt><dd>${value}</dd><dd>${detail}</dd></div>`;
+  return `<dl class="kpis">${[
+    tile("Best CV score", formatScore(stats.bestScore), `${improved ? `<span class="up">${formatChange(stats.bestDelta)}</span> over baseline` : "Same as the baseline"}${interval ? `<br>95% interval ${interval[0].toFixed(3)} to ${interval[1].toFixed(3)}` : ""}`),
+    tile("Accepted", `${stats.ready} of ${total}`, `${stats.discarded} without a gain, ${stats.blocked} blocked`),
+    tile("Overfit gap", gap === null ? "—" : gap.toFixed(3), before === null || best === baseline ? "Train minus validation" : `Baseline was ${before.toFixed(3)}`),
+    tile("SonarQube", `${stats.gatePassed} passed`, `${stats.gateBlocked} stopped at the gate`),
+    tile("Time covered", duration(stats.totalHours), stats.recoveries > 0 ? `${plural(stats.recoveries, "crash").replace("crashs", "crashes")} recovered` : "No crashes"),
+  ].join("")}</dl>`;
+}
+
+function tableRow(row: ReceiptRow, receipts: RunReceipt[], trackingLinks: Record<string, string>): string {
   if (!row.receipt) return `<tr><td class="warn" colspan="7">${escapeHtml(row.file)}: MISSING/CORRUPT RECEIPT</td></tr>`;
   const receipt = row.receipt;
   const kind = resultKind(receipt.outcome);
   const folds = foldsHigher(receipt, receipts);
-  const links = [link(receipt.draftPrUrl, "Draft PR"), link(receipt.sonarGate?.status === "SKIPPED" ? null : receipt.sonarGate?.dashboardUrl ?? null, "SonarQube"), `<a href="receipts/${encodeURIComponent(row.file)}">Receipt</a>`].filter(Boolean).join(" · ");
+  const gap = gapOf(receipt);
+  const links = [link(receipt.draftPrUrl, "Draft PR"), link(receipt.sonarGate?.status === "SKIPPED" ? null : receipt.sonarGate?.dashboardUrl ?? null, "SonarQube"), link(trackingLinks[`${receipt.shiftId}-${receipt.runId}`] ?? null, "W&B"), `<a href="receipts/${encodeURIComponent(row.file)}">Receipt</a>`].filter(Boolean).join(" · ");
   const retry = receipt.attempt > 0 ? ` Finished on attempt ${receipt.attempt + 1}.` : "";
-  return `<tr id="${escapeHtml(receipt.runId)}"><td class="n" data-l="Run">${escapeHtml(receipt.runId)}</td><td class="what"><h3>${escapeHtml(runTitle(receipt))}</h3><p>${runReason(receipt)}${retry}</p><p>${links}</p></td><td class="result"><i class="mark ${kind}"></i>${escapeHtml(outcomeLabel(receipt.outcome))}</td><td class="n" data-l="Score">${formatScore(receipt.metrics?.cvScore)}</td><td class="n" data-l="Change">${kind === "baseline" ? "—" : formatChange(receipt.deltaFromBest)}</td><td class="n" data-l="Folds up">${folds ? `${folds.higher} of ${folds.total}` : "—"}</td></tr>`;
+  const learned = receipt.hypothesis?.basedOnRuns ?? [];
+  const source = learned.length > 0 ? ` Idea came from ${escapeHtml(learned.join(", "))}.` : "";
+  const change = kind === "baseline" ? "—" : formatChange(receipt.deltaFromBest);
+  return `<tr id="${escapeHtml(receipt.runId)}" data-kind="${kind}"><td class="n" data-l="Run">${escapeHtml(receipt.runId)}</td><td class="what"><h3>${escapeHtml(runTitle(receipt))}</h3><p>${runReason(receipt)}${retry}${source}</p><p>${links}</p></td><td class="result"><span class="chip"><svg class="mark" viewBox="0 0 16 16" aria-hidden="true">${statusMark(kind, 8, 8)}</svg>${escapeHtml(outcomeLabel(receipt.outcome))}</span></td><td class="n" data-l="Score">${formatScore(receipt.metrics?.cvScore)}</td><td class="n${kind === "accepted" ? " up" : ""}" data-l="Change">${change}</td><td class="n" data-l="Gap">${gap === null ? "—" : gap.toFixed(3)}</td><td class="n" data-l="Folds up">${folds ? `${folds.higher} of ${folds.total}` : "—"}</td></tr>`;
 }
 
 function auditItems(stats: ReportStats): string[] {
@@ -78,24 +90,37 @@ function auditItems(stats: ReportStats): string[] {
   ];
 }
 
+function modelSection(view: ReportView, best: RunReceipt | undefined): string {
+  const { best: curves, baseline } = view.diagnostics;
+  if (!curves) return `<section id="model"><h2>Model evaluation</h2><p class="card">${best ? `No evaluation curves were saved for ${escapeHtml(best.runId)}. They are recorded for runs trained with target/diagnostics.py.` : "No model has been scored yet."}</p></section>`;
+  const source = `${curves.runId}${baseline && baseline.runId !== curves.runId ? " against the baseline" : ""}, measured on ${curves.patients.toLocaleString("en-US")} held-out predictions (${curves.events.toLocaleString("en-US")} progressed).`;
+  return `<section id="model"><div class="lead"><h2>Model evaluation</h2><p>${escapeHtml(source)}</p></div><div class="trio">${diagnosticPanels(curves, baseline).map((panel) => card(panel.title, panel.body, panel.note)).join("")}</div></section>`;
+}
+
 export function buildHtml(view: ReportView): string {
   const { receipts, stats, brief } = view;
   const ordered = [...receipts].sort((a, b) => a.startedAt.localeCompare(b.startedAt));
   const actions = morningActions(receipts, brief);
   const lineage = bestLineage(receipts);
+  const best = lineage.at(-1) ?? receipts.find((receipt) => receipt.outcome === "BASELINE");
   const failures = receipts.filter((receipt) => ["blocked", "no-gain"].includes(resultKind(receipt.outcome)));
-  const caveat = view.caveat ? `<p class="note">${escapeHtml(view.caveat)}</p>` : "";
+  const count = (kind: string): number => receipts.filter((receipt) => resultKind(receipt.outcome) === kind).length;
+  const filters = [["all", "All", receipts.length], ["accepted", "Accepted", count("accepted")], ["no-gain", "No gain", count("no-gain")], ["blocked", "Blocked", count("blocked")]].map(([value, label, size]) => `<label><input type="radio" name="kind" value="${value}"${value === "all" ? " checked" : ""}>${label} ${size}</label>`).join("");
+  const todo = actions.length > 0 ? `<ol class="todo">${actions.map((action) => `<li><h3>${escapeHtml(action.title)}</h3><p>${escapeHtml(action.detail)}</p>${[link(action.url, "Open draft PR"), action.runId ? `<a href="#${escapeHtml(action.runId)}">See the run</a>` : ""].filter(Boolean).join(" · ")}</li>`).join("")}</ol>` : "<p>Nothing is waiting for you.</p>";
+  const queue = brief.nextNightQueue.length > 0 ? `<ol class="queue">${brief.nextNightQueue.slice(0, 3).map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ol>` : "<p>No recommendations recorded.</p>";
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Morning report ${escapeHtml(stats.shiftId)}</title><style>${STYLE}</style></head><body>
-${view.demo ? `<div class="demo">Demo data. These numbers are invented to preview the report and are not from a real shift.</div>` : ""}
-<header><p class="when">Good morning. ${escapeHtml(windowText(stats))}</p><h1>${escapeHtml(headline(receipts, stats.baselineScore, stats.bestScore))}</h1><p class="sum">${escapeHtml(tally(receipts))}</p>
-<dl class="facts"><div><dt>Best CV score</dt><dd>${formatScore(stats.bestScore)}</dd></div><div><dt>Gain over baseline</dt><dd>${formatChange(stats.bestDelta)}</dd></div><div><dt>Time covered</dt><dd>${duration(stats.totalHours)}</dd></div><div><dt>Crashes recovered</dt><dd>${stats.recoveries}</dd></div></dl>
-${legend()}${cvProgressionChart(ordered, stats.baselineScore)}</header>
-<section><h2>Needs you today</h2>${actions.length > 0 ? `<ol class="todo">${actions.map((action) => `<li><h3>${escapeHtml(action.title)}</h3><p>${escapeHtml(action.detail)}</p>${[link(action.url, "Open draft PR"), action.runId ? `<a href="#${escapeHtml(action.runId)}">See the run</a>` : ""].filter(Boolean).join(" · ")}</li>`).join("")}</ol>` : "<p>Nothing is waiting for you.</p>"}</section>
-<section class="pair"><div><h2>Morning brief</h2><p class="narrative">${escapeHtml(brief.narrative)}</p></div>
-<div><h2>Next night's queue</h2>${brief.nextNightQueue.length > 0 ? `<ol class="queue">${brief.nextNightQueue.slice(0, 3).map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ol>` : "<p>No recommendations recorded.</p>"}</div></section>
-${lineage.length > 0 ? `<section><h2>What is in the best model</h2><ol class="chain">${lineage.map((receipt) => `<li><b>${formatChange(receipt.deltaFromBest)}</b><div><h3>${escapeHtml(runTitle(receipt))}</h3><p>${escapeHtml(receipt.hypothesis?.plannedChange ?? "")}</p></div></li>`).join("")}</ol>${caveat}</section>` : ""}
-<section><h2>Experiment leaderboard</h2>${view.rows.length > 0 ? `<table><thead><tr><th>Run</th><th>What was tried, and what went wrong</th><th>Result</th><th>Score</th><th>Change</th><th>Folds up</th></tr></thead><tbody>${view.rows.map((row) => tableRow(row, receipts)).join("")}</tbody></table>` : `<p class="empty">No receipts found.</p>`}<p class="note">Change is measured against the best run at that time.${failures.length === 0 ? " 0 failures recorded — verify logs for completeness." : ""}</p>${lineage.length === 0 ? caveat : ""}</section>
-<section class="pair"><div><h2>Overfitting</h2><p>A shorter line means the model does nearly as well on data it has not seen.</p>${trainValidationGapChart(ordered)}</div><div><h2>How the night ran</h2>${shiftTimelineChart(view.timeline)}<ul class="checks" aria-label="Crash recovery and audit integrity">${auditItems(stats).map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul></div></section>
-<footer>${escapeHtml(stats.shiftId)} · ${escapeHtml(stats.runner)} · Every number here is computed from receipts and the event log. Only the brief and the queue are written by the Morning Editor.</footer></body></html>
+${view.demo ? `<div class="demo wrap">Demo data. These numbers and curves are simulated to preview the report and are not from a real shift.</div>` : ""}
+<header class="bar"><span class="brand"><svg viewBox="0 0 22 22" aria-hidden="true"><path d="M2 17h5v-5h5V7h8" fill="none" stroke="var(--blue)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></svg>EpochShift</span><nav aria-label="Sections"><a href="#overview">Overview</a><a href="#training">Training</a><a href="#model">Model</a><a href="#experiments">Experiments</a><a href="#night">Night</a></nav><button id="theme" type="button">Switch theme</button></header>
+<main class="wrap">
+<section id="overview"><div class="lead"><p>${escapeHtml(windowText(stats))}</p><h1>${escapeHtml(headline(receipts, stats.baselineScore, stats.bestScore))}</h1><p class="sum">${escapeHtml(tally(receipts))} ${link(view.trackingLinks[`${stats.shiftId}-overview`] ?? null, "Open in W&B")}</p></div>
+${kpis(view, best)}
+<div class="split">${card("CV score by run", `${legend()}<div class="wide">${cvProgressionChart(ordered, stats.baselineScore)}</div><div class="narrow">${cvProgressionChart(ordered, stats.baselineScore, 360)}</div>`, view.caveat)}${card("Needs you today", todo)}</div>
+<div class="split">${card("Morning brief", `<p class="narrative">${escapeHtml(brief.narrative)}</p>`)}${card("Next night's queue", queue)}</div></section>
+<section id="training"><h2>Training results</h2><div class="split">${card("What improved the model", gainWaterfall(lineage, stats.baselineScore))}${card("Train and validation score", trainValidationGapChart(ordered), "A widening space between the lines means overfitting.")}</div><div class="half">${card("Fold scores", `<div class="wide">${foldScoreChart(ordered)}</div><div class="narrow">${foldScoreChart(ordered, 360)}</div>`, "Each dot is one of the cross-validation folds.")}${card("Run schedule", shiftTimelineChart(view.timeline))}</div></section>
+${modelSection(view, best)}
+<section id="experiments"><h2>Experiment leaderboard</h2>${view.rows.length > 0 ? `<fieldset class="filters" aria-label="Filter runs">${filters}</fieldset><div class="card table"><table class="runs"><thead><tr><th>Run</th><th>What was tried, and what went wrong</th><th>Result</th><th>Score</th><th>Change</th><th>Gap</th><th>Folds up</th></tr></thead><tbody>${view.rows.map((row) => tableRow(row, receipts, view.trackingLinks)).join("")}</tbody></table></div>` : `<p class="card">No receipts found.</p>`}<p class="note">Change is measured against the best run at that time. Gap is train minus validation score.${failures.length === 0 ? " 0 failures recorded — verify logs for completeness." : ""}</p></section>
+<section id="night"><h2>Crash recovery and audit integrity</h2><div class="card"><ul class="checks">${auditItems(stats).map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul></div></section>
+</main><footer class="wrap">${escapeHtml(stats.shiftId)} · ${escapeHtml(stats.runner)} · Every number comes from receipts, the event log and saved evaluation curves. Only the brief and the queue are written by the Morning Editor.</footer>
+<div id="tip" role="tooltip" hidden></div><script>${SCRIPT}</script></body></html>
 `;
 }

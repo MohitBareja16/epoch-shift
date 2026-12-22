@@ -9,6 +9,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from diagnostics import build_diagnostics, read_training_notes
 from evaluate import assert_finite_scores, harrell_c_index
 from path_safety import safe_output_path
 from prepare_split import prepare
@@ -70,4 +71,14 @@ class FrozenScorer:
         with destination.open("w", encoding="utf-8") as output:
             json.dump(metrics, output, allow_nan=False, indent=2)
             output.write("\n")
+        self.write_diagnostics(candidate_dir, destination.with_name("diagnostics.json"), metrics, risks)
         return metrics
+
+    def write_diagnostics(self, candidate_dir: Path, destination: Path, metrics: dict[str, Any], risks: np.ndarray) -> None:
+        """Write report curves after the score is safe; a problem here never invalidates the run."""
+        try:
+            identity = {"schemaVersion": 1, "runId": metrics["runId"], "splitHash": metrics["splitHash"], "cvScore": metrics["cvScore"]}
+            payload = {**identity, **build_diagnostics(self.events, self.times, risks, self.seed), "training": read_training_notes(candidate_dir)}
+            destination.write_text(json.dumps(payload, allow_nan=False, indent=2) + "\n", encoding="utf-8")
+        except (ValueError, TypeError, IndexError, OSError) as error:
+            print(f"Diagnostics skipped: {error}")

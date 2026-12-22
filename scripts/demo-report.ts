@@ -1,4 +1,5 @@
 /** Render the Morning Report from invented data. Output is labelled as a demo and never written to runs/. */
+import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { renderReport } from "../src/report/render.ts";
@@ -25,6 +26,7 @@ interface DemoRun {
   attempt?: number;
   note?: string;
   issues?: string[];
+  learned?: string[];
 }
 
 const RUNS: DemoRun[] = [
@@ -33,12 +35,12 @@ const RUNS: DemoRun[] = [
   { title: "Add the trend in each patient's vital signs", change: "Add the minimum, maximum and slope of every VS measurement per patient.", category: "feature_engineering", outcome: "READY_FOR_REVIEW", minutes: 11, score: 0.6287, train: 0.7415, folds: [0.6241, 0.5822, 0.6731, 0.6204, 0.6502] },
   { title: "Rebalance the folds by event time", change: "Stratify folds on event time as well as progression.", category: "preprocessing", outcome: "BLOCKED_SCOPE", minutes: 6, attempt: 1, note: "Scope check failed: outside=target/prepare_split.py; frozen=target/prepare_split.py" },
   { title: "Switch to a LightGBM ranker", change: "Replace the classifier with a LightGBM ranking objective.", category: "model_family", outcome: "BLOCKED_GATE", minutes: 16, score: 0.6341, train: 0.7702, folds: [0.6302, 0.5868, 0.6790, 0.6231, 0.6577], attempt: 1, issues: ["Failed condition new_reliability_rating: actual 3", "target/train.py:114: exception is caught and ignored, which can hide a failed fold"] },
-  { title: "Count earlier treatments", change: "Add the number of prior medications, radiotherapy courses and surgeries.", category: "feature_engineering", outcome: "DISCARDED_NO_GAIN", minutes: 5, score: 0.6295, train: 0.7440, folds: [0.6249, 0.5810, 0.6752, 0.6198, 0.6519] },
-  { title: "Penalise large leaf values", change: "Set l2_regularization to 1.0 and min_samples_leaf to 40.", category: "regularization", outcome: "READY_FOR_REVIEW", minutes: 10, score: 0.6371, train: 0.7088, folds: [0.6330, 0.5941, 0.6720, 0.6312, 0.6604] },
+  { learned: ["run-003"], title: "Count earlier treatments", change: "Add the number of prior medications, radiotherapy courses and surgeries.", category: "feature_engineering", outcome: "DISCARDED_NO_GAIN", minutes: 5, score: 0.6295, train: 0.7440, folds: [0.6249, 0.5810, 0.6752, 0.6198, 0.6519] },
+  { learned: ["run-002"], title: "Penalise large leaf values", change: "Set l2_regularization to 1.0 and min_samples_leaf to 40.", category: "regularization", outcome: "READY_FOR_REVIEW", minutes: 10, score: 0.6371, train: 0.7088, folds: [0.6330, 0.5941, 0.6720, 0.6312, 0.6604] },
   { title: "Average five random seeds", change: "Average the predictions of five seeded copies of the model.", category: "ensembling", outcome: "BLOCKED_RUNNER", minutes: 31, note: "Kaggle polling timeout exceeded" },
-  { title: "Add the change in ECOG score", change: "Add the last ECOG score minus the first for each patient.", category: "feature_engineering", outcome: "READY_FOR_REVIEW", minutes: 10, score: 0.6394, train: 0.7101, folds: [0.6371, 0.5949, 0.6709, 0.6358, 0.6631] },
-  { title: "Drop features that are mostly missing", change: "Remove columns with more than 80% missing values.", category: "preprocessing", outcome: "DISCARDED_NO_GAIN", minutes: 5, score: 0.6382, train: 0.7040, folds: [0.6360, 0.5952, 0.6690, 0.6331, 0.6618] },
-  { title: "Slow the learning rate again", change: "Lower learning_rate from 0.05 to 0.03 and double max_iter.", category: "hyperparameter", outcome: "DISCARDED_NO_GAIN", minutes: 6, score: 0.6406, train: 0.7133, folds: [0.6380, 0.5958, 0.6715, 0.6349, 0.6640] },
+  { learned: ["run-003"], title: "Add the change in ECOG score", change: "Add the last ECOG score minus the first for each patient.", category: "feature_engineering", outcome: "READY_FOR_REVIEW", minutes: 10, score: 0.6394, train: 0.7101, folds: [0.6371, 0.5949, 0.6709, 0.6358, 0.6631] },
+  { learned: ["run-007"], title: "Drop features that are mostly missing", change: "Remove columns with more than 80% missing values.", category: "preprocessing", outcome: "DISCARDED_NO_GAIN", minutes: 5, score: 0.6382, train: 0.7040, folds: [0.6360, 0.5952, 0.6690, 0.6331, 0.6618] },
+  { learned: ["run-001"], title: "Slow the learning rate again", change: "Lower learning_rate from 0.05 to 0.03 and double max_iter.", category: "hyperparameter", outcome: "DISCARDED_NO_GAIN", minutes: 6, score: 0.6406, train: 0.7133, folds: [0.6380, 0.5958, 0.6715, 0.6349, 0.6640] },
 ];
 
 const BRIEF: MorningBrief = {
@@ -71,7 +73,7 @@ async function main(): Promise<void> {
     const note = run.note ?? (run.outcome === "DISCARDED_NO_GAIN" ? `V6 improvement ${delta} is below minDelta ${MIN_DELTA}` : "Demo receipt.");
     await save({
       schemaVersion: 1, shiftId: SHIFT, runId, attempt: run.attempt ?? 0, outcome: run.outcome,
-      hypothesis: index === 0 ? null : { id: `demo-${index}`, title: run.title, category: run.category, rationale: "Demo", expectedDirection: "increase", plannedChange: run.change, targetFiles: ["target/train.py"], fingerprint: `demo-${index}` },
+      hypothesis: index === 0 ? null : { id: `demo-${index}`, title: run.title, category: run.category, rationale: "Demo", expectedDirection: "increase", plannedChange: run.change, targetFiles: ["target/train.py"], fingerprint: `demo-${index}`, basedOnRuns: run.learned },
       branch: `exp/${SHIFT}/${runId}`, commitSha: null, changedFiles: [], runnerHandle: { runner: "kaggle", runId, submittedAt: iso(clock), artifactDir: "" },
       metrics: run.score === undefined || !run.train || !run.folds ? null : { schemaVersion: 1, runId, splitHash: "demo-split-hash", seed: 42, metricName: "harrell_c_index", cvScore: run.score, trainScore: run.train, foldScores: run.folds, durationSeconds: 4, modelFamily: "Demo", featureCount: 327 },
       baselineScore: BASELINE, previousBestScore: best.score, deltaFromBest: delta, overfitGap: run.score === undefined || !run.train ? null : run.train - run.score,
@@ -88,6 +90,7 @@ async function main(): Promise<void> {
     clock = finish + 25 * 60_000;
   }
   await writeFile(join(shiftDir, "events.jsonl"), `${events.map((entry) => JSON.stringify(entry)).join("\n")}\n`, "utf8");
+  execFileSync("python3", ["scripts/demo_diagnostics.py"], { stdio: "inherit" });
   const result = await renderReport({ shiftId: SHIFT, runsDir: output, brief: BRIEF, demo: true });
   console.log(`Wrote demo report: ${result.htmlPath}`);
 }

@@ -70,6 +70,12 @@ export function validateConfig(value: unknown): EpochShiftConfig {
     const kaggle = requireRecord(root.kaggle, "config.kaggle");
     result.kaggle = { username: requireString(kaggle, "username", "config.kaggle"), kernelSlug: requireString(kaggle, "kernelSlug", "config.kaggle"), datasetSources: requireStringArray(kaggle, "datasetSources", "config.kaggle"), competitionSources: requireStringArray(kaggle, "competitionSources", "config.kaggle"), isPrivate: requireBoolean(kaggle, "isPrivate", "config.kaggle"), enableGpu: requireBoolean(kaggle, "enableGpu", "config.kaggle"), enableInternet: requireBoolean(kaggle, "enableInternet", "config.kaggle"), pollTimeoutSeconds: requireNumber(kaggle, "pollTimeoutSeconds", "config.kaggle", 1), pollIntervalSeconds: requireNumber(kaggle, "pollIntervalSeconds", "config.kaggle", 1) };
   }
+  if (root.wandb !== undefined) {
+    const wandb = requireRecord(root.wandb, "config.wandb");
+    const project = requireString(wandb, "project", "config.wandb");
+    if (!/^[A-Za-z0-9._-]+$/.test(project)) throw new Error("config.wandb.project may contain only letters, numbers, dots, underscores, and hyphens");
+    result.wandb = { enabled: requireBoolean(wandb, "enabled", "config.wandb"), project, ...(wandb.entity === undefined ? {} : { entity: requireString(wandb, "entity", "config.wandb") }) };
+  }
   return result;
 }
 

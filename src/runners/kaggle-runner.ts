@@ -1,8 +1,9 @@
 import { execFile as nodeExecFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { EpochShiftConfig } from "../types.ts";
+import { failureCause } from "./failure-cause.ts";
 import type { RunHandle, RunStatusSnapshot, RunnerAdapter, RunnerState, CommandExecutor } from "./adapter.ts";
 
 export interface KaggleRunnerOptions {
@@ -69,7 +70,7 @@ export class KaggleRunner implements RunnerAdapter {
     const competition = this.options.config.competitionSources[0];
     if (!competition || !/^[A-Za-z0-9._-]+$/.test(competition)) throw new Error("Kaggle competitionSources[0] must be a non-empty safe slug");
     const files: Record<string, string> = {};
-    for (const name of ["run_experiment.py", "score.py", "train.py", "evaluate.py", "prepare_split.py", "synthetic_fixture.py", "path_safety.py"]) {
+    for (const name of ["run_experiment.py", "score.py", "diagnostics.py", "explain.py", "train.py", "evaluate.py", "prepare_split.py", "synthetic_fixture.py", "path_safety.py"]) {
       const content = await readFile(join(ctx.worktreeDir, "target", name), "utf8");
       files[name] = Buffer.from(content, "utf8").toString("base64");
     }
@@ -88,7 +89,7 @@ export class KaggleRunner implements RunnerAdapter {
     };
     await writeFile(join(stageDir, "kernel-metadata.json"), `${JSON.stringify(metadata, null, 2)}\n`, { encoding: "utf-8", mode: 0o600 });
     const fallbackRef = `${this.options.config.username}/${kernelName}`;
-    await rm(join(ctx.artifactDir, "metrics.json"), { force: true });
+    for (const name of ["metrics.json", "diagnostics.json"]) await rm(join(ctx.artifactDir, name), { force: true });
     const pushResult = await this.execute("kaggle", ["kernels", "push", "-p", stageDir], { cwd: stageDir });
     const pushedRef = /code\/([A-Za-z0-9._-]+\/[A-Za-z0-9._-]+)/.exec(pushResult.stdout)?.[1];
     return { runner: "kaggle", runId: ctx.runId, submittedAt: new Date(this.now()).toISOString(), artifactDir: ctx.artifactDir, kernelRef: pushedRef ?? fallbackRef };
@@ -105,7 +106,10 @@ export class KaggleRunner implements RunnerAdapter {
       const state = parseRunnerState(`${result.stdout}\n${result.stderr}`);
       // Check status first: a kernel that finished while the controller was down is still usable.
       if (timedOut && state !== "completed") return this.status("timed_out", "Kaggle polling timeout exceeded");
-      return this.status(state, result.stdout || result.stderr);
+      const message = result.stdout || result.stderr;
+      if (state !== "failed") return this.status(state, message);
+      const cause = await this.readFailure(handle, handle.kernelRef);
+      return this.status(state, cause ? `Kaggle training failed: ${cause}` : message);
     } catch (error) {
       this.consecutivePollErrors += 1;
       const message = error instanceof Error ? error.message : String(error);
@@ -131,6 +135,17 @@ export class KaggleRunner implements RunnerAdapter {
   async cancel(handle: RunHandle): Promise<void> {
     if (handle.runner !== "kaggle") throw new Error("Cannot cancel a non-Kaggle run with KaggleRunner");
     throw new Error("Kaggle CLI does not provide a safe kernel cancellation command");
+  }
+
+  /** Best effort: a missing log must not hide the failure itself. */
+  private async readFailure(handle: RunHandle, kernelRef: string): Promise<string | null> {
+    try {
+      await mkdir(handle.artifactDir, { recursive: true });
+      await this.execute("kaggle", ["kernels", "output", kernelRef, "-p", handle.artifactDir], {});
+      const log = `${kernelRef.split("/").at(-1)}.log`;
+      if (!(await readdir(handle.artifactDir)).includes(log)) return null;
+      return failureCause(await readFile(join(handle.artifactDir, log), "utf8"));
+    } catch { return null; }
   }
 
   private status(state: RunnerState, message: string): RunStatusSnapshot {

@@ -15,6 +15,7 @@ from sklearn.impute import SimpleImputer
 from sklearn.pipeline import make_pipeline
 
 from evaluate import assert_finite_scores, harrell_c_index
+from explain import TrainingNotes
 from prepare_split import prepare
 from path_safety import safe_output_path
 from synthetic_fixture import create_synthetic_fixture
@@ -78,6 +79,7 @@ def train(data_dir: Path, output_dir: Path, seed: int, run_id: str) -> dict[str,
     times = frame["PROGRESSDAY"].astype(float).to_numpy()
     fold_scores: list[float] = []
     all_risks = np.full(len(frame), np.nan)
+    notes = TrainingNotes(seed)
     for fold in range(5):
         train_indices = np.flatnonzero(np.asarray(fold_values) != fold)
         valid_indices = np.flatnonzero(np.asarray(fold_values) == fold)
@@ -86,9 +88,11 @@ def train(data_dir: Path, output_dir: Path, seed: int, run_id: str) -> dict[str,
         risk = model.predict_proba(predictors.iloc[valid_indices])[:, 1]
         all_risks[valid_indices] = risk
         fold_scores.append(harrell_c_index(target[valid_indices], times[valid_indices], risk))
+        notes.add_fold(model, predictors.iloc[train_indices], target[train_indices], predictors.iloc[valid_indices], target[valid_indices])
     if not np.isfinite(all_risks).all():
         raise ValueError("Cross-validation did not produce a risk score for every row")
     pd.DataFrame({"USUBJID": frame["USUBJID"].astype(str), "risk": all_risks}).to_csv(output_dir / "oof.csv", index=False, encoding="utf-8")
+    notes.write(output_dir)
     cv_score = harrell_c_index(target, times, all_risks)
     assert_finite_scores(fold_scores + [cv_score])
     full_model = make_pipeline(SimpleImputer(strategy="median"), HistGradientBoostingClassifier(max_iter=60, max_leaf_nodes=7, learning_rate=0.08, random_state=seed))

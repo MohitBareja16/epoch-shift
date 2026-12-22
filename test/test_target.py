@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TARGET = ROOT / "target"
 sys.path.insert(0, str(TARGET))
 
+from diagnostics import build_diagnostics, kaplan_meier
 from evaluate import harrell_c_index, verify_split_hash
 from prepare_split import prepare
 from score import FrozenScorer
@@ -77,6 +78,37 @@ class FrozenScorerTest(unittest.TestCase):
             self.assertEqual(official["scoredBy"], "target/score.py")
             for key in ("cvScore", "foldScores", "splitHash", "trainScore", "runId"):
                 self.assertEqual(official[key], reported[key])
+
+    def test_diagnostics_describe_the_scored_run_without_patient_rows(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            output = self.run_experiment(Path(temporary))
+            text = (output / "diagnostics.json").read_text(encoding="utf-8")
+            curves = json.loads(text)
+            official = json.loads((output / "metrics.json").read_text(encoding="utf-8"))
+            self.assertEqual((curves["cvScore"], curves["splitHash"]), (official["cvScore"], official["splitHash"]))
+            self.assertEqual(sum(curves["confusion"].values()), curves["patients"])
+            self.assertAlmostEqual(sum(curves["distribution"]["event"]), 1.0, places=3)
+            self.assertEqual(len(curves["training"]["learningCurve"]["validation"]), 60)
+            self.assertTrue(curves["training"]["importance"]["features"])
+            self.assertNotIn("SYN-", text)
+
+    def test_unusable_training_notes_never_block_the_score(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            output = self.run_experiment(base)
+            (output / "diagnostics.json").unlink()
+            (output / "candidate" / "explain.json").write_text("{broken", encoding="utf-8")
+            metrics = FrozenScorer(base / "data", 42).score(output / "candidate", output, "run-test")
+            self.assertTrue(np.isfinite(metrics["cvScore"]))
+            self.assertIsNone(json.loads((output / "diagnostics.json").read_text(encoding="utf-8"))["training"])
+
+    def test_kaplan_meier_and_rank_only_models(self) -> None:
+        events, times = np.array([1, 0, 1, 1]), np.array([1.0, 2.0, 3.0, 4.0])
+        np.testing.assert_allclose(kaplan_meier(events, times, np.array([0.0, 1.0, 2.0, 3.0, 4.0])), [1.0, 0.75, 0.75, 0.375, 0.0])
+        generator = np.random.default_rng(0)
+        outcome = generator.integers(0, 2, 80)
+        curves = build_diagnostics(outcome, generator.uniform(1, 90, 80), generator.normal(size=80) * 5, 42)
+        self.assertIsNone(curves["calibration"])
 
     def test_failing_trainer_produces_no_official_metrics(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

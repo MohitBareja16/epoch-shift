@@ -1,4 +1,5 @@
 import test from "node:test";
+import { failureCause } from "../src/runners/failure-cause.ts";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -17,7 +18,7 @@ function kaggleConfig() {
 async function createSources(root: string): Promise<string> {
   const target = join(root, "target");
   await mkdir(target, { recursive: true });
-  for (const file of ["run_experiment.py", "score.py", "train.py", "evaluate.py", "prepare_split.py", "synthetic_fixture.py", "path_safety.py"]) await writeFile(join(target, file), "# source\n", "utf8");
+  for (const file of ["run_experiment.py", "score.py", "diagnostics.py", "explain.py", "train.py", "evaluate.py", "prepare_split.py", "synthetic_fixture.py", "path_safety.py"]) await writeFile(join(target, file), "# source\n", "utf8");
   return root;
 }
 
@@ -52,7 +53,7 @@ test("Kaggle submit stages clean metadata and pushes with arguments", async () =
     const filesStart = launcher.indexOf("FILES = ") + "FILES = ".length;
     const filesEnd = launcher.indexOf("\nwith tempfile", filesStart);
     const bundled = JSON.parse(launcher.slice(filesStart, filesEnd)) as Record<string, string>;
-    assert.deepEqual(Object.keys(bundled).sort(), ["evaluate.py", "path_safety.py", "prepare_split.py", "run_experiment.py", "score.py", "synthetic_fixture.py", "train.py"]);
+    assert.deepEqual(Object.keys(bundled).sort(), ["diagnostics.py", "evaluate.py", "explain.py", "path_safety.py", "prepare_split.py", "run_experiment.py", "score.py", "synthetic_fixture.py", "train.py"]);
     for (const encoded of Object.values(bundled)) assert.equal(Buffer.from(encoded, "base64").toString("utf8"), "# source\n");
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
@@ -158,4 +159,24 @@ test("Local reattach detects completed, failed, timeout and cancellation", async
     assert.equal((await generousRunner.poll(refreshed)).state, "failed");
     await assert.rejects(generousRunner.cancel(refreshed), /ESRCH|process/i);
   } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test("failure cause skips wrapper errors in local and Kaggle logs", () => {
+  const text = "Traceback (most recent call last):\n  File \"train.py\", line 9\nKeyError: 'AGE'\nRuntimeError: train.py failed with exit code 1\nsubprocess.CalledProcessError: Command returned non-zero exit status 1.\n";
+  assert.equal(failureCause(text), "KeyError: 'AGE'");
+  assert.equal(failureCause(JSON.stringify([{ data: text.slice(0, 70) }, { data: text.slice(70) }])), "KeyError: 'AGE'");
+  assert.equal(failureCause("all fine\n"), null);
+});
+
+test("a failed Kaggle kernel reports the training error from its log", async () => {
+  const artifactDir = await mkdtemp(join(tmpdir(), "epochshift-kaggle-log-"));
+  try {
+    const runner = new KaggleRunner({ config: { username: "u", kernelSlug: "k", datasetSources: [], competitionSources: ["c"], isPrivate: true, enableGpu: false, enableInternet: false, pollTimeoutSeconds: 60, pollIntervalSeconds: 1 }, execFile: async (_command, args) => {
+      if (args[1] === "output") await writeFile(join(artifactDir, "k-run.log"), JSON.stringify([{ stream_name: "stderr", data: "ValueError: bad fold\n" }]), "utf8");
+      return { stdout: args[1] === "status" ? "KernelWorkerStatus.ERROR" : "", stderr: "" };
+    } });
+    const status = await runner.poll({ runner: "kaggle", runId: "run-001", submittedAt: new Date().toISOString(), artifactDir, kernelRef: "u/k-run" });
+    assert.equal(status.state, "failed");
+    assert.equal(status.message, "Kaggle training failed: ValueError: bad fold");
+  } finally { await rm(artifactDir, { recursive: true, force: true }); }
 });

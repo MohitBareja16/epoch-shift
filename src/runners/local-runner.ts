@@ -1,8 +1,9 @@
 import { spawn as nodeSpawn, type ChildProcess } from "node:child_process";
 import { closeSync, openSync } from "node:fs";
-import { mkdir, access, rm } from "node:fs/promises";
+import { mkdir, access, rm, readFile } from "node:fs/promises";
 import { constants } from "node:fs";
 import { join, resolve } from "node:path";
+import { failureCause } from "./failure-cause.ts";
 import type { RunHandle, RunStatusSnapshot, RunnerAdapter } from "./adapter.ts";
 
 export type ProcessSpawner = (command: string, args: string[], options: { cwd: string; shell: false; detached: true; stdio: ["ignore", number, number] }) => ChildProcess;
@@ -40,7 +41,7 @@ export class LocalRunner implements RunnerAdapter {
 
   async submit(ctx: { shiftId: string; runId: string; attempt: number; worktreeDir: string; artifactDir: string; seed: number }): Promise<RunHandle> {
     await mkdir(ctx.artifactDir, { recursive: true });
-    await rm(join(ctx.artifactDir, "metrics.json"), { force: true });
+    for (const name of ["metrics.json", "diagnostics.json"]) await rm(join(ctx.artifactDir, name), { force: true });
     const logPath = join(ctx.artifactDir, "train.log");
     const logFd = openSync(logPath, "a", 0o600);
     const outputDir = resolve(ctx.artifactDir);
@@ -93,9 +94,14 @@ export class LocalRunner implements RunnerAdapter {
       await access(join(artifactDir, "metrics.json"), constants.R_OK);
       return this.snapshot("completed", "Training process exited with metrics.json present");
     } catch (error) {
-      if (error instanceof Error && "code" in error && error.code === "ENOENT") return this.snapshot("failed", "Training process exited without metrics.json");
+      if (error instanceof Error && "code" in error && error.code === "ENOENT") return this.snapshot("failed", await this.explainExit(artifactDir));
       throw error;
     }
+  }
+
+  private async explainExit(artifactDir: string): Promise<string> {
+    const cause = failureCause(await readFile(join(artifactDir, "train.log"), "utf8").catch(() => ""));
+    return `Training process exited without metrics.json${cause ? `: ${cause}` : ""}`;
   }
 
   private snapshot(state: RunStatusSnapshot["state"], message: string): RunStatusSnapshot {

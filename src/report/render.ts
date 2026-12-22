@@ -3,7 +3,9 @@ import { join } from "node:path";
 import type { RunReceipt } from "../types.ts";
 import type { MorningBrief } from "../crew/morning-editor.ts";
 import type { TimelineEntry } from "./charts.ts";
-import { explainRun, foldsHigher, formatChange, formatScore, headline, morningActions, outcomeLabel, plural, resultKind, runTitle, tally } from "./describe.ts";
+import { bestLineage, explainRun, foldsHigher, formatChange, formatScore, headline, morningActions, outcomeLabel, plural, resultKind, runTitle, tally } from "./describe.ts";
+import { loadDiagnostics } from "./diagnostics.ts";
+import { readTrackingLinks } from "../tracking/shift-tracking.ts";
 import { buildHtml } from "./view.ts";
 
 interface EventRecord {
@@ -215,10 +217,12 @@ export async function renderReport(options: RenderReportOptions): Promise<{ html
   const stats = toStats(options.shiftId, receipts, eventResult.events);
   const brief = options.brief ?? { narrative: "Review verified outcomes and investigate every blocked run before starting another shift.", nextNightQueue: ["Inspect any blocked evidence", "Select one bounded, untested hypothesis"] };
   const ranked = rankRows(rows);
+  const baseline = receipts.find((receipt) => receipt.outcome === "BASELINE");
+  const diagnostics = { best: await loadDiagnostics(shiftDir, bestLineage(receipts).at(-1) ?? baseline), baseline: await loadDiagnostics(shiftDir, baseline) };
   const htmlPath = join(shiftDir, "report.html");
   const markdownPath = join(shiftDir, "report.md");
   await mkdir(shiftDir, { recursive: true });
-  await writeFile(htmlPath, buildHtml({ rows: ranked, receipts, timeline: runTimeline(eventResult.events, receipts), stats, brief, caveat: selectionCaveat(receipts), demo: options.demo ?? false }), { encoding: "utf8" });
+  await writeFile(htmlPath, buildHtml({ rows: ranked, receipts, timeline: runTimeline(eventResult.events, receipts), stats, brief, caveat: selectionCaveat(receipts), demo: options.demo ?? false, diagnostics, trackingLinks: await readTrackingLinks(shiftDir) }), { encoding: "utf8" });
   await writeFile(markdownPath, buildMarkdown(ranked, receipts, stats, brief, options.demo ?? false), { encoding: "utf8" });
   const warnings = rows.filter((row) => row.warning).map((row) => `${row.file}: ${row.warning}`);
   if (eventResult.corruptLines > 0) warnings.push(`${eventResult.corruptLines} corrupt event lines`);
