@@ -15,9 +15,11 @@ flowchart TD
     S3 --> S4["4. RunnerAdapter (LocalRunner / KaggleRunner)<br/>submit() → save handle → poll() → fetchArtifacts()"]
     S4 --> S5["5. Deterministic Verifier (code)<br/>finite metrics + split_hash + seed + min_delta"]
     S5 -->|beat best_score| S6["6. SonarQube Cloud Gate<br/>push branch → draft PR → poll exact commit SHA"]
-    S5 -->|no gain / invalid| REC["Write Receipt & Discard/Revert"]
+    S3 -->|blocked| REC["Record: write receipt (or schedule a revision)"]
+    S4 -->|runner failed| REC
+    S5 -->|no gain / invalid| REC
     S6 -->|gate OK| READY["READY_FOR_REVIEW (update best_score, never merge)"]
-    S6 -->|gate red / fixable & retries < 1| S2
+    S6 -->|gate ERROR & revisions left: new run| S2
     S6 -->|red after retry / unreachable| BLOCKED["BLOCKED_GATE (keep evidence, human decides)"]
     READY --> REC
     BLOCKED --> REC
@@ -58,7 +60,8 @@ my-night-shift/
 │   ├── worktree.ts          # Git worktree create/diff/cleanup/branch isolation
 │   ├── types.ts             # Shared TypeScript interfaces (from CONTRACTS.md)
 │   ├── crew/
-│   │   ├── workflow.ts      # Omega checkpointed experiment workflow
+│   │   ├── workflow.ts      # DurableWorkflow: shift checkpoint, attempts, failure receipts
+│   │   ├── experiment-workflow.ts # Omega graph, step tools and Omega checkpoint file
 │   │   ├── analyst.ts       # Analyst Omega agent + duplicate hypothesis filter
 │   │   ├── engineer.ts      # Supervised headless Tirion worker (tirion --prompt)
 │   │   └── morning-editor.ts# Morning Editor Omega agent
@@ -87,6 +90,7 @@ my-night-shift/
 │   └── <shift-id>/
 │       ├── shift.lock       # Runtime only (ignored by git)
 │       ├── checkpoint.json  # Durable workflow & active runHandle state
+│       ├── omega/           # Omega checkpoint per run attempt (ids and statuses only)
 │       ├── events.jsonl     # Append-only timestamped audit log
 │       ├── baseline.json    # Frozen run-000 score, split_hash, seed
 │       ├── receipts/        # One JSON receipt per experiment run
@@ -125,6 +129,20 @@ Both runners implement the exact same lifecycle contract so Omega's workflow doe
 ---
 
 ## 5. Crash Recovery & State Machine
+
+Each attempt is one run of the Omega graph built in `src/crew/experiment-workflow.ts`:
+
+```text
+input → propose → edit → scope → train → verify → publish → gate → record → output
+        (every step from propose to publish also has a "blocked" edge straight to record)
+```
+
+* The graph uses `toolStep`s with conditional edges on the step's status. Steps pass only ids and statuses.
+* `AgentWorkflowRunner` writes each Omega checkpoint atomically (mode `0600`, `durability: "sync"`) to `runs/<shift-id>/omega/<runId>-a<attempt>.json`. After a crash, `resume` skips finished steps.
+* `checkpoint.json` remains the record of side effects. Every step checks it and skips work already done, so if the Omega checkpoint is missing, corrupt, ahead of `checkpoint.json` or from a different graph, a fresh Omega run continues safely. The tool journal is off for this reason: an interrupted step must run again.
+* A revision (after `BLOCKED_SCOPE`, `BLOCKED_INVALID_METRICS` or a SonarQube `ERROR` gate, within `maxRevisionsPerRun`) is a fresh Omega run of the next attempt. `propose` is skipped and `edit` receives the failure text.
+* No step sets a timeout, so a long training job is not cut short.
+* Events: `omega_workflow_started`, `omega_workflow_resumed` (attempt, completed and next step ids) and `omega_step_finished` (step id), alongside the existing events.
 
 Every experiment (`run-XXX`) advances strictly through durable states saved atomically after **each** transition:
 

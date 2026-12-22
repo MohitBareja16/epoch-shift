@@ -25,7 +25,11 @@ Each candidate is built on the best accepted run so far, so gains accumulate; it
 
 The editable `target/train.py` does not grade itself: the frozen `target/run_experiment.py` and `target/score.py` load labels and folds before it starts, then recompute the score from its out-of-fold predictions. It also writes `diagnostics.json`, the binned ROC, precision-recall, calibration and survival curves shown in the Morning Report. This catches a wrong or inflated score. It cannot detect every form of leakage inside the features, so review the diff before merging.
 
-A run checkpoints every durable step. On resume, a live PID blocks a second controller; a dead PID is taken over and an already-submitted runner is reattached rather than submitted again.
+Each experiment is an Omega workflow (`src/crew/experiment-workflow.ts`, run by `AgentWorkflowRunner`): propose, edit, scope, train, verify, publish, gate, record. A step that blocks the run routes straight to record. A revision is a new Omega run of the next attempt, in which finished work such as the proposal is skipped and the failure text goes back to Tirion at edit.
+
+Two checkpoints are kept. `checkpoint.json` is the durable record of side effects (hypothesis, commit, runner handle, draft PR) and is saved inside the step as soon as each exists. Omega's checkpoint, `runs/<shift>/omega/<runId>-a<attempt>.json`, holds only ids and statuses and lets a restart skip finished steps; if it is missing, corrupt, stale or from a different graph, the run continues from `checkpoint.json`. No step has a timeout, so long Kaggle training is not cut short.
+
+On resume, a live PID blocks a second controller; a dead PID is taken over and an already-submitted runner is reattached rather than submitted again.
 
 ## Setup and run
 
@@ -88,4 +92,4 @@ The rehearsal note records the controller PID killed with `SIGKILL` while the fi
 
 This project is released under the MIT License; see [`LICENSE`](LICENSE).
 
-Antigravity was used for pre-build planning and documentation. Tirion was used as the primary coding tool. Claude Code was used as a secondary tool for a pre-submission review, reliability fixes, and regression tests.
+Tirion is the main coding tool. It wrote the controller, runners, verifier, SonarQube gate, crew and the Omega workflow engine, and during a shift it makes every experiment edit. Antigravity was used for planning and documentation before the build. Claude Code was the second tool: it reviewed the project and wrote the independent scorer, reliability fixes, learning from finished runs, Weights & Biases tracking, the evaluation charts and the first rebuild of the morning report. It also wrote task specifications for Tirion and tested Tirion's work. Tirion ran on OpenAI models through ChatGPT, and from 22 December 2026 on Claude models through a Claude plan.
