@@ -62,7 +62,7 @@ export function validateConfig(value: unknown): EpochShiftConfig {
   };
   if (result.models.tirionAccess !== "workspace" && result.models.tirionAccess !== "auto") throw new Error("config.models.tirionAccess must be 'workspace' or 'auto'");
   if (result.allowedEditPaths.some((editPath) => result.frozenPaths.includes(editPath))) throw new Error("config.allowedEditPaths and config.frozenPaths must not overlap");
-  if (runner === "local") {
+  if (runner === "local" || root.local !== undefined) {
     const local = requireRecord(root.local, "config.local");
     result.local = { pythonBin: requireString(local, "pythonBin", "config.local"), trainScript: requireString(local, "trainScript", "config.local"), runTimeoutSeconds: requireNumber(local, "runTimeoutSeconds", "config.local", 1) };
   }

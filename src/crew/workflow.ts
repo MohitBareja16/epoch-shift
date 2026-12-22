@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { appendEvent } from "../logger.ts";
+import { appendEvent, redactText } from "../logger.ts";
 import { loadCheckpoint, saveCheckpoint } from "../checkpoint.ts";
 import type { ExperimentHypothesis, RunHandle, RunReceipt, ShiftCheckpoint, StepName } from "../types.ts";
 import type { RunnerAdapter } from "../types.ts";
@@ -11,7 +11,7 @@ const ORDER: StepName[] = ["PLANNED", "HYPOTHESIS_READY", "CODE_EDITED", "SCOPE_
 
 export interface WorkflowServices {
   propose(input: { receipts: RunReceipt[]; seenFingerprints: string[]; retryFeedback?: string | null }): Promise<ExperimentHypothesis>;
-  edit(input: { worktreeDir: string; hypothesis: ExperimentHypothesis; retryFeedback?: string | null }): Promise<void>;
+  edit(input: { attempt: number; worktreeDir: string; hypothesis: ExperimentHypothesis; retryFeedback?: string | null }): Promise<void>;
   commit(worktreeDir: string, allowedPaths: string[], runId: string): Promise<string>;
   changedFiles(worktreeDir: string, baseSha: string): Promise<string[]>;
   verify(input: { changedFiles: string[]; artifactDir: string }): Promise<VerificationResult>;
@@ -38,6 +38,7 @@ export interface WorkflowInput {
   worktreeCommitSha?: string;
   retryFeedback?: string;
   maxRevisionsPerRun?: number;
+  pollIntervalMs?: number;
   allowedEditPaths: string[];
   frozenPaths: string[];
   seed: number;
@@ -54,6 +55,24 @@ function newCheckpoint(input: WorkflowInput): ShiftCheckpoint {
     baseline: null, bestScore: input.bestScore, bestRunId: null, completedRunIds: [], seenHypothesisFingerprints: [],
     activeRun: { runId: input.runId, attempt: 0, step: "PLANNED", branch: input.branch, worktreeDir: input.worktreeDir, commitSha: input.worktreeCommitSha ?? null, hypothesis: null, runnerHandle: null, draftPrUrl: null, lastFailureFeedback: input.retryFeedback ?? null },
   };
+}
+
+/** Attribute an unexpected step failure to the last durable step that was reached. */
+function outcomeForFailedStep(step: StepName): RunReceipt["outcome"] {
+  switch (step) {
+    case "PLANNED":
+    case "HYPOTHESIS_READY": return "BLOCKED_TIRION";
+    case "CODE_EDITED": return "BLOCKED_SCOPE";
+    case "SCOPE_CHECKED":
+    case "RUNNING": return "BLOCKED_RUNNER";
+    case "ARTIFACTS_FETCHED": return "BLOCKED_INVALID_METRICS";
+    default: return "BLOCKED_GATE";
+  }
+}
+
+function describeFailure(error: unknown): string {
+  const message = redactText(error instanceof Error ? error.message : String(error)).trim();
+  return message.length > 600 ? `${message.slice(0, 200)} … ${message.slice(-400)}` : message;
 }
 
 function assertActive(checkpoint: ShiftCheckpoint): NonNullable<ShiftCheckpoint["activeRun"]> {
@@ -80,6 +99,17 @@ export class DurableWorkflow {
     }
     const active = assertActive(checkpoint);
     if (active.runId !== input.runId) throw new Error(`Checkpoint active run '${active.runId}' does not match '${input.runId}'`);
+    try {
+      return await this.execute(input, checkpoint, active, runsDir);
+    } catch (error) {
+      if (active.step === "RECEIPT_WRITTEN") throw error;
+      const note = `Unexpected failure after step ${active.step}: ${describeFailure(error)}`;
+      await appendEvent(input.shiftId, { runId: input.runId, role: "system", event: "run_failed", step: active.step, detail: { attempt: active.attempt, error: note } }, runsDir);
+      return this.recordBlocked(input, checkpoint, active, outcomeForFailedStep(active.step), note, runsDir);
+    }
+  }
+
+  private async execute(input: WorkflowInput, checkpoint: ShiftCheckpoint, active: NonNullable<ShiftCheckpoint["activeRun"]>, runsDir: string): Promise<WorkflowResult> {
     const persist = async (step: StepName): Promise<void> => {
       active.step = step;
       checkpoint.updatedAt = new Date().toISOString();
@@ -94,7 +124,7 @@ export class DurableWorkflow {
     }
     if (ORDER.indexOf(active.step) <= ORDER.indexOf("HYPOTHESIS_READY")) {
       if (!active.hypothesis) throw new Error("Cannot edit without a checkpointed hypothesis");
-      await this.services.edit({ worktreeDir: input.worktreeDir, hypothesis: active.hypothesis, retryFeedback: active.lastFailureFeedback });
+      await this.services.edit({ attempt: active.attempt, worktreeDir: input.worktreeDir, hypothesis: active.hypothesis, retryFeedback: active.lastFailureFeedback });
       active.commitSha = await this.services.commit(input.worktreeDir, input.allowedEditPaths, input.runId);
       await persist("CODE_EDITED");
     }
@@ -108,18 +138,19 @@ export class DurableWorkflow {
     }
     let runnerStatus;
     if (ORDER.indexOf(active.step) <= ORDER.indexOf("SCOPE_CHECKED")) {
-      active.runnerHandle = await this.services.runner.submit({ runId: input.runId, worktreeDir: input.worktreeDir, artifactDir: input.artifactDir, seed: input.seed });
+      active.runnerHandle = await this.services.runner.submit({ shiftId: input.shiftId, runId: input.runId, attempt: active.attempt, worktreeDir: input.worktreeDir, artifactDir: input.artifactDir, seed: input.seed });
       await persist("RUNNING");
-      runnerStatus = await this.services.runner.poll(active.runnerHandle);
     } else if (active.step === "RUNNING" && active.runnerHandle) {
       runnerStatus = await this.services.runner.reattach(active.runnerHandle);
     }
     while (active.step === "RUNNING" && active.runnerHandle) {
-      if (!runnerStatus) runnerStatus = await this.services.runner.poll(active.runnerHandle);
+      if (!runnerStatus) {
+        await (this.services.sleep ?? ((milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds))))(input.pollIntervalMs ?? 1000);
+        runnerStatus = await this.services.runner.poll(active.runnerHandle);
+      }
       if (runnerStatus.state === "completed") break;
       if (["failed", "cancelled", "timed_out", "unknown"].includes(runnerStatus.state)) return this.finishBlocked(input, checkpoint, active, "BLOCKED_RUNNER", runnerStatus.message ?? runnerStatus.state, runsDir);
-      await (this.services.sleep ?? ((milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds))))(1000);
-      runnerStatus = await this.services.runner.poll(active.runnerHandle);
+      runnerStatus = undefined;
     }
     if (active.step === "RUNNING") {
       await this.services.runner.fetchArtifacts(active.runnerHandle as RunHandle);
@@ -173,6 +204,10 @@ export class DurableWorkflow {
       await saveCheckpoint(input.shiftId, checkpoint, runsDir);
       return this.run(input);
     }
+    return this.recordBlocked(input, checkpoint, active, outcome, note, runsDir, verification, gate);
+  }
+
+  private async recordBlocked(input: WorkflowInput, checkpoint: ShiftCheckpoint, active: NonNullable<ShiftCheckpoint["activeRun"]>, outcome: RunReceipt["outcome"], note: string, runsDir: string, verification?: VerificationResult | null, gate?: GateResult | null): Promise<WorkflowResult> {
     const receipt: RunReceipt = { schemaVersion: 1, shiftId: input.shiftId, runId: input.runId, attempt: active.attempt, outcome, hypothesis: active.hypothesis, branch: active.branch, commitSha: active.commitSha, changedFiles: [], runnerHandle: active.runnerHandle, metrics: verification?.metrics ?? null, baselineScore: input.baselineScore, previousBestScore: input.bestScore, deltaFromBest: verification?.delta ?? null, overfitGap: verification?.overfitGap ?? null, verifierErrors: verification?.errors ?? [note], sonarGate: gate ?? null, draftPrUrl: active.draftPrUrl, startedAt: input.startedAt, finishedAt: new Date().toISOString(), durationSeconds: verification?.metrics?.durationSeconds ?? 0, honestNote: note };
     await this.services.writeReceipt(receipt);
     active.step = "RECEIPT_WRITTEN";

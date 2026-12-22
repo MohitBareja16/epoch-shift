@@ -38,6 +38,14 @@ test("config validation rejects missing required fields", () => {
   assert.throws(() => validateConfig(overlapping), /must not overlap/);
 });
 
+test("Kaggle config keeps local settings used for Tirion timeouts", () => {
+  const config = { ...configFixture(), runner: "kaggle", kaggle: { username: "tester", kernelSlug: "slug", datasetSources: [], competitionSources: ["comp"], isPrivate: true, enableGpu: false, enableInternet: false, pollTimeoutSeconds: 30, pollIntervalSeconds: 5 } };
+  assert.equal(validateConfig(config).local?.runTimeoutSeconds, 300);
+  const withoutLocal: Record<string, unknown> = { ...config };
+  delete withoutLocal.local;
+  assert.equal(validateConfig(withoutLocal).local, undefined);
+});
+
 test("lock prevents a second live controller and releases cleanly", async () => {
   const directory = await mkdtemp(join(tmpdir(), "epochshift-lock-"));
   try {

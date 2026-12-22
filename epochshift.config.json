@@ -8,7 +8,7 @@
   "seed": 42,
   "maxIterations": 20,
   "maxDurationHours": 7,
-  "slotIntervalMinutes": 0,
+  "slotIntervalMinutes": 20,
   "maxRevisionsPerRun": 1,
   "allowedEditPaths": ["target/train.py"],
   "frozenPaths": ["target/prepare_split.py", "target/evaluate.py"],

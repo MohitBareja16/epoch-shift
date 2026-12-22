@@ -73,6 +73,28 @@ test("renderer writes self-contained dark HTML and Markdown including corrupt re
   assert.deepEqual(result.warnings, ["run-002.json: MISSING/CORRUPT RECEIPT"]);
 }));
 
+test("report does not count skipped SonarQube checks as blocked", async () => withTemp(async (directory) => {
+  const receiptDir = join(directory, "report-test", "receipts");
+  await mkdir(receiptDir, { recursive: true });
+  const statuses = ["SKIPPED", "OK", "PENDING"] as const;
+  for (const [index, status] of statuses.entries()) {
+    const entry = { ...receipt(`run-00${index}`, index === 0 ? "BASELINE" : "READY_FOR_REVIEW", 0.7), sonarGate: { status, commitSha: "sha", checkedAt: "2026-12-21T00:00:00.000Z" } };
+    await writeFile(join(receiptDir, `run-00${index}.json`), JSON.stringify(entry), "utf8");
+  }
+  const { stats } = await renderReport({ shiftId: "report-test", runsDir: directory });
+  assert.equal(stats.gatePassed, 1);
+  assert.equal(stats.gateBlocked, 1);
+}));
+
+test("report flags repeated Tirion calls only within the same attempt", async () => withTemp(async (directory) => {
+  const shiftDir = join(directory, "report-test");
+  await mkdir(shiftDir, { recursive: true });
+  const starts: Array<[string, number]> = [["run-001", 0], ["run-001", 1], ["run-002", 0], ["run-002", 0]];
+  await writeFile(join(shiftDir, "events.jsonl"), starts.map(([runId, attempt]) => JSON.stringify({ ts: "2026-12-21T00:00:00.000Z", runId, event: "tirion_started", detail: { attempt } })).join("\n"), "utf8");
+  const { stats } = await renderReport({ shiftId: "report-test", runsDir: directory });
+  assert.deepEqual(stats.duplicateTirionRunIds, ["run-002"]);
+}));
+
 test("empty report explicitly records zero failures and baseline/dashboard sections", async () => withTemp(async (directory) => {
   const result = await renderReport({ shiftId: "empty", runsDir: directory });
   const html = await readFile(result.htmlPath, "utf8");

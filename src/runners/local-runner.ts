@@ -1,6 +1,6 @@
 import { spawn as nodeSpawn, type ChildProcess } from "node:child_process";
 import { closeSync, openSync } from "node:fs";
-import { mkdir, access } from "node:fs/promises";
+import { mkdir, access, rm } from "node:fs/promises";
 import { constants } from "node:fs";
 import { join } from "node:path";
 import type { RunHandle, RunStatusSnapshot, RunnerAdapter } from "./adapter.ts";
@@ -38,8 +38,9 @@ export class LocalRunner implements RunnerAdapter {
     this.now = options.now ?? Date.now;
   }
 
-  async submit(ctx: { runId: string; worktreeDir: string; artifactDir: string; seed: number }): Promise<RunHandle> {
+  async submit(ctx: { shiftId: string; runId: string; attempt: number; worktreeDir: string; artifactDir: string; seed: number }): Promise<RunHandle> {
     await mkdir(ctx.artifactDir, { recursive: true });
+    await rm(join(ctx.artifactDir, "metrics.json"), { force: true });
     const logPath = join(ctx.artifactDir, "train.log");
     const logFd = openSync(logPath, "a", 0o600);
     const args = [join(ctx.worktreeDir, "target", "train.py"), "--out", ctx.artifactDir, "--seed", String(ctx.seed), "--run-id", ctx.runId];

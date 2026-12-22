@@ -97,7 +97,7 @@ export interface RunStatusSnapshot {
 
 export interface RunnerAdapter {
   readonly kind: "local" | "kaggle";
-  submit(ctx: { runId: string; worktreeDir: string; artifactDir: string; seed: number }): Promise<RunHandle>;
+  submit(ctx: { shiftId: string; runId: string; attempt: number; worktreeDir: string; artifactDir: string; seed: number }): Promise<RunHandle>;
   poll(handle: RunHandle): Promise<RunStatusSnapshot>;
   reattach(handle: RunHandle): Promise<RunStatusSnapshot>;
   fetchArtifacts(handle: RunHandle): Promise<{ metricsPath: string; logPath: string }>;

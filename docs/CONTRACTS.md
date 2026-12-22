@@ -274,8 +274,8 @@ tirion -C <worktreeDir> -p <structuredPrompt> --access <workspace|auto> --format
 
 ### 8.2 Kaggle CLI (`KaggleRunner`)
 * Submit: `kaggle kernels push -p <stageDir>`
-* Poll: `kaggle kernels status <username>/<kernelSlug>`
-* Fetch: `kaggle kernels output <username>/<kernelSlug> -p <artifactDir>`
+* Poll: `kaggle kernels status <username>/<kernelSlug>-<runId>-a<attempt>-<shiftHash>`
+* Fetch: `kaggle kernels output <username>/<kernelSlug>-<runId>-a<attempt>-<shiftHash> -p <artifactDir>`
 * Auth: reads existing `~/.kaggle/` credentials or `KAGGLE_USERNAME`/`KAGGLE_KEY` from environment. **Never** copy credentials into repo, staging dirs, or logs.
 
 ### 8.3 SonarQube Cloud API (`Gatekeeper`)

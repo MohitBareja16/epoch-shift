@@ -60,7 +60,7 @@ async function baseline(shiftId: string): Promise<void> {
   const active = runner();
   const runId = "run-000";
   const output = join(runsDir, "artifacts", runId);
-  const handle = await active.submit({ runId, worktreeDir: ROOT, artifactDir: resolve(output), seed: config.seed });
+  const handle = await active.submit({ shiftId, runId, attempt: 0, worktreeDir: ROOT, artifactDir: resolve(output), seed: config.seed });
   await appendEvent(shiftId, { runId, role: "runner", event: "runner_submitted", step: "RUNNING", detail: { runner: "local", rehearsal: true } });
   await waitForRun(active, handle);
   const artifact = await active.fetchArtifacts(handle);
@@ -90,7 +90,7 @@ async function startCandidate(shiftId: string, runId: string, pause: boolean): P
   await appendEvent(shiftId, { runId, role: "engineer", event: "tirion_completed", step: "CODE_EDITED", detail: { commitSha } });
   const artifacts = join(shiftDir, "artifacts", runId);
   const local = runner();
-  const handle = await local.submit({ runId, worktreeDir: worktreeDirectory, artifactDir: artifacts, seed: config.seed });
+  const handle = await local.submit({ shiftId, runId, attempt: 0, worktreeDir: worktreeDirectory, artifactDir: artifacts, seed: config.seed });
   await appendEvent(shiftId, { runId, role: "runner", event: "runner_submitted", step: "RUNNING", detail: { runner: "local", pid: handle.pid, rehearsal: true } });
   checkpoint.activeRun = { runId, attempt: 0, step: "RUNNING", branch: worktree.branch, worktreeDir: worktreeDirectory, commitSha, hypothesis: { id: `hyp-${runId}`, title: `Rehearsal variation ${runId}`, category: "regularization", rationale: "Verify one local rehearsal edit.", expectedDirection: "increase", plannedChange: "Adjust regularization in the editable training script.", targetFiles: config.allowedEditPaths, fingerprint: `rehearsal-${runId}` }, runnerHandle: handle, draftPrUrl: null, lastFailureFeedback: null };
   checkpoint.updatedAt = new Date().toISOString();
@@ -140,7 +140,7 @@ async function startLocalCandidate(shiftId: string, runId: string, pause: boolea
   const worktree = await new WorktreeManager({ repositoryDir: ROOT, worktreeRoot }).create(runId, checkpoint.baseline.commitSha);
   const worktreeDirectory = resolve(worktree.directory);
   const artifactDir = join(worktreeDirectory, ".epochshift-artifacts", runId);
-  const handle = await runner().submit({ runId, worktreeDir: worktreeDirectory, artifactDir, seed: config.seed });
+  const handle = await runner().submit({ shiftId, runId, attempt: 0, worktreeDir: worktreeDirectory, artifactDir, seed: config.seed });
   await appendEvent(shiftId, { runId, role: "runner", event: "runner_submitted", step: "RUNNING", detail: { runner: "local", pid: handle.pid, rehearsal: true } });
   checkpoint.activeRun = { runId, attempt: 0, step: "RUNNING", branch: worktree.branch, worktreeDir: worktreeDirectory, commitSha: checkpoint.baseline.commitSha, hypothesis: { id: `hyp-${runId}`, title: `LocalRunner rehearsal ${runId}`, category: "regularization", rationale: "Exercise runner persistence and crash recovery with a synthetic fixture.", expectedDirection: "increase", plannedChange: "No code edit; exercise training and resume mechanics only.", targetFiles: [], fingerprint: `rehearsal-${runId}` }, runnerHandle: handle, draftPrUrl: null, lastFailureFeedback: null };
   checkpoint.updatedAt = new Date().toISOString();

@@ -200,3 +200,43 @@ test("workflow allows exactly one revision attempt on a failed verification", as
     assert.equal(count.propose, 1);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
+
+test("workflow records unexpected step errors as blocked and lets the next run proceed", async () => {
+  const boom = async (): Promise<never> => { throw new Error("boom ghp_abcdefghijklmnopqrstuv"); };
+  const cases: Array<[string, (services: WorkflowServices) => void, RunReceipt["outcome"]]> = [
+    ["propose", (services) => { services.propose = boom; }, "BLOCKED_TIRION"],
+    ["edit", (services) => { services.edit = boom; }, "BLOCKED_TIRION"],
+    ["submit", (services) => { services.runner.submit = boom; }, "BLOCKED_RUNNER"],
+    ["fetch", (services) => { services.runner.fetchArtifacts = boom; }, "BLOCKED_RUNNER"],
+    ["pr", (services) => { services.createPullRequest = boom; }, "BLOCKED_GATE"],
+  ];
+  for (const [name, sabotage, outcome] of cases) {
+    const directory = await mkdtemp(join(tmpdir(), `epochshift-fail-${name}-`));
+    try {
+      const failing = makeServices(counters());
+      sabotage(failing);
+      const failed = await new DurableWorkflow(failing).run(workflowInput(directory, failing));
+      assert.equal(failed.receipt?.outcome, outcome, name);
+      assert.match(failed.receipt?.honestNote ?? "", /boom \[REDACTED\]/);
+      assert.equal(failed.checkpoint.activeRun, null);
+      assert.equal(failed.checkpoint.bestScore, 0.7);
+      const healthy = makeServices(counters());
+      const next = await new DurableWorkflow(healthy).run({ ...workflowInput(directory, healthy), runId: "run-2", branch: "exp/run-2" });
+      assert.equal(next.receipt?.outcome, "READY_FOR_REVIEW");
+      assert.deepEqual(next.checkpoint.completedRunIds, ["run-1", "run-2"]);
+    } finally { await rm(directory, { recursive: true, force: true }); }
+  }
+});
+
+test("workflow waits the configured interval before every runner poll", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "epochshift-poll-"));
+  try {
+    const services = makeServices(counters());
+    const sleeps: number[] = [];
+    let polls = 0;
+    services.sleep = async (milliseconds) => { sleeps.push(milliseconds); };
+    services.runner.poll = async () => { polls += 1; return { state: polls < 3 ? "running" : "completed", checkedAt: new Date().toISOString() }; };
+    await new DurableWorkflow(services).run({ ...workflowInput(directory, services), pollIntervalMs: 30_000 });
+    assert.deepEqual(sleeps, [30_000, 30_000, 30_000]);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});

@@ -100,6 +100,18 @@ test("SonarQube fails closed for wrong revision, unreachable network, ERROR, and
   assert.equal((await pending.check()).result.status, "PENDING");
 });
 
+test("SonarQube ERROR result carries failed conditions and issue details", async () => {
+  const check = sonar(async (input) => {
+    const url = String(input);
+    if (url.includes("project_pull_requests")) return jsonResponse({ pullRequests: [{ key: "17", commit: { sha: "abc123" } }] });
+    if (url.includes("qualitygates")) return jsonResponse({ projectStatus: { status: "ERROR", conditions: [{ metricKey: "new_reliability_rating", status: "ERROR", actualValue: "3" }, { metricKey: "new_coverage", status: "OK", actualValue: "90" }] } });
+    return jsonResponse({ issues: [{ component: "target/train.py", line: 9, rule: "python:S1", message: "fix me" }] });
+  });
+  const { result } = await check.check();
+  assert.equal(result.status, "ERROR");
+  assert.deepEqual(result.failedConditions, ["SonarQube quality gate is ERROR", "Failed condition new_reliability_rating: actual 3", "target/train.py:9:python:S1:fix me"]);
+});
+
 test("SonarQube retries analysis discovery until the exact revision appears", async () => {
   let clock = 20;
   let analysisCalls = 0;

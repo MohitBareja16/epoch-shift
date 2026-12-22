@@ -1,5 +1,6 @@
 import { execFile as nodeExecFile } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { EpochShiftConfig } from "../types.ts";
 import type { RunHandle, RunStatusSnapshot, RunnerAdapter, RunnerState, CommandExecutor } from "./adapter.ts";
@@ -9,6 +10,7 @@ export interface KaggleRunnerOptions {
   sourceRoot?: string;
   stageRoot?: string;
   pollTimeoutSeconds?: number;
+  maxConsecutivePollErrors?: number;
   execFile?: CommandExecutor;
   now?: () => number;
 }
@@ -20,6 +22,16 @@ function defaultExecFile(command: string, args: string[], options: { cwd?: strin
       else resolve({ stdout, stderr });
     });
   });
+}
+
+const MAX_KERNEL_NAME_LENGTH = 50;
+
+/** Give each shift, run, and attempt its own kernel so an older version's status or output is never read. */
+export function kernelNameFor(baseSlug: string, shiftId: string, runId: string, attempt: number): string {
+  const shiftHash = createHash("sha256").update(shiftId, "utf8").digest("hex").slice(0, 8);
+  const name = `${baseSlug}-${runId}-a${attempt}-${shiftHash}`.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  if (name.length > MAX_KERNEL_NAME_LENGTH) throw new Error(`Kaggle kernel name '${name}' exceeds ${MAX_KERNEL_NAME_LENGTH} characters; shorten config.kaggle.kernelSlug`);
+  return name;
 }
 
 function parseRunnerState(text: string): RunnerState {
@@ -37,6 +49,7 @@ export class KaggleRunner implements RunnerAdapter {
   private readonly now: () => number;
   private readonly stageRoot: string;
   private readonly options: KaggleRunnerOptions;
+  private consecutivePollErrors = 0;
 
   constructor(options: KaggleRunnerOptions) {
     this.options = options;
@@ -45,8 +58,9 @@ export class KaggleRunner implements RunnerAdapter {
     this.stageRoot = options.stageRoot ?? join(process.cwd(), ".epochshift-stage");
   }
 
-  async submit(ctx: { runId: string; worktreeDir: string; artifactDir: string; seed: number }): Promise<RunHandle> {
+  async submit(ctx: { shiftId: string; runId: string; attempt: number; worktreeDir: string; artifactDir: string; seed: number }): Promise<RunHandle> {
     if (!/^[A-Za-z0-9._-]+$/.test(ctx.runId)) throw new Error("Kaggle runId contains unsafe characters");
+    const kernelName = kernelNameFor(this.options.config.kernelSlug, ctx.shiftId, ctx.runId, ctx.attempt);
     const stageDir = join(this.stageRoot, ctx.runId);
     await mkdir(stageDir, { recursive: true });
     if (!Number.isInteger(ctx.seed)) throw new Error("Kaggle run seed must be an integer");
@@ -59,8 +73,8 @@ export class KaggleRunner implements RunnerAdapter {
     }
     await writeFile(join(stageDir, "launcher.py"), this.launcher(ctx.seed, ctx.runId, competition, files), { encoding: "utf-8", mode: 0o600 });
     const metadata = {
-      id: `${this.options.config.username}/${this.options.config.kernelSlug}`,
-      title: `${this.options.config.kernelSlug}-${ctx.runId}`.toLowerCase(),
+      id: `${this.options.config.username}/${kernelName}`,
+      title: kernelName,
       code_file: "launcher.py",
       language: "python",
       kernel_type: "script",
@@ -71,7 +85,8 @@ export class KaggleRunner implements RunnerAdapter {
       dataset_sources: this.options.config.datasetSources,
     };
     await writeFile(join(stageDir, "kernel-metadata.json"), `${JSON.stringify(metadata, null, 2)}\n`, { encoding: "utf-8", mode: 0o600 });
-    const fallbackRef = `${this.options.config.username}/${this.options.config.kernelSlug}`;
+    const fallbackRef = `${this.options.config.username}/${kernelName}`;
+    await rm(join(ctx.artifactDir, "metrics.json"), { force: true });
     const pushResult = await this.execute("kaggle", ["kernels", "push", "-p", stageDir], { cwd: stageDir });
     const pushedRef = /code\/([A-Za-z0-9._-]+\/[A-Za-z0-9._-]+)/.exec(pushResult.stdout)?.[1];
     return { runner: "kaggle", runId: ctx.runId, submittedAt: new Date(this.now()).toISOString(), artifactDir: ctx.artifactDir, kernelRef: pushedRef ?? fallbackRef };
@@ -84,9 +99,14 @@ export class KaggleRunner implements RunnerAdapter {
     if (elapsed >= timeoutMs) return this.status("timed_out", "Kaggle polling timeout exceeded");
     try {
       const result = await this.execute("kaggle", ["kernels", "status", handle.kernelRef], {});
+      this.consecutivePollErrors = 0;
       return this.status(parseRunnerState(`${result.stdout}\n${result.stderr}`), result.stdout || result.stderr);
     } catch (error) {
-      return this.status("failed", error instanceof Error ? error.message : String(error));
+      this.consecutivePollErrors += 1;
+      const message = error instanceof Error ? error.message : String(error);
+      if (this.consecutivePollErrors < (this.options.maxConsecutivePollErrors ?? 5)) return this.status("running", `Transient Kaggle status error ${this.consecutivePollErrors}: ${message}`);
+      this.consecutivePollErrors = 0;
+      return this.status("failed", message);
     }
   }
 

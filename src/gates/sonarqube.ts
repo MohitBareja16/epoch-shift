@@ -72,9 +72,12 @@ export class SonarQubeGate {
           return { result: this.gate("OK"), retryFeedback: issueFeedback };
         }
         if (gateStatus === "ERROR") {
+          const failedConditions = (quality.projectStatus?.conditions ?? [])
+            .filter((condition) => condition.status === "ERROR")
+            .map((condition) => `Failed condition ${condition.metricKey ?? "unknown"}: actual ${condition.actualValue ?? "n/a"}`);
           const issueResponse = await this.request<IssueSearchResponse>("issues/search", true);
           for (const issue of issueResponse.issues ?? []) issueFeedback.push([issue.component, issue.line, issue.rule, issue.message].filter((value) => value !== undefined).join(":"));
-          return { result: this.gate("ERROR", ["SonarQube quality gate is ERROR"]), retryFeedback: issueFeedback };
+          return { result: this.gate("ERROR", ["SonarQube quality gate is ERROR", ...failedConditions, ...issueFeedback]), retryFeedback: issueFeedback };
         }
         if (gateStatus !== "PENDING") return { result: this.gate("UNREACHABLE", [`Unknown SonarQube status: ${String(gateStatus)}`]), retryFeedback: issueFeedback };
         if (this.now() >= deadline) return { result: this.gate("PENDING", ["SonarQube quality gate timed out while pending"]), retryFeedback: issueFeedback };

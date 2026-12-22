@@ -110,9 +110,17 @@ function toStats(shiftId: string, receipts: RunReceipt[], events: EventRecord[])
   const discarded = receipts.filter((receipt) => receipt.outcome === "DISCARDED_NO_GAIN").length;
   const blocked = receipts.filter((receipt) => receipt.outcome.startsWith("BLOCKED_")).length;
   const gatePassed = receipts.filter((receipt) => receipt.sonarGate?.status === "OK").length;
-  const gateBlocked = receipts.filter((receipt) => receipt.sonarGate && receipt.sonarGate.status !== "OK").length;
+  const gateBlocked = receipts.filter((receipt) => receipt.sonarGate && !["OK", "SKIPPED"].includes(receipt.sonarGate.status)).length;
   const starts = new Map<string, number>();
-  for (const event of events) if (event.event === "tirion_started" && event.runId) starts.set(event.runId, (starts.get(event.runId) ?? 0) + 1);
+  const duplicateRunIds = new Set<string>();
+  for (const event of events) {
+    if (event.event !== "tirion_started" || !event.runId) continue;
+    // A bounded revision has its own attempt number; only a repeat of the same attempt is a duplicate.
+    const key = `${event.runId}#${String(event.detail?.attempt ?? 0)}`;
+    const count = (starts.get(key) ?? 0) + 1;
+    starts.set(key, count);
+    if (count > 1) duplicateRunIds.add(event.runId);
+  }
   return {
     shiftId, startedAt: start, finishedAt: finish,
     totalHours: Number.isFinite(startMs) && Number.isFinite(finishMs) ? Math.max(0, (finishMs - startMs) / 3_600_000) : 0,
@@ -124,7 +132,7 @@ function toStats(shiftId: string, receipts: RunReceipt[], events: EventRecord[])
     recoveries: events.filter((event) => event.event === "lock_recovered").length,
     events: events.length,
     splitHashes: [...new Set(receipts.map((receipt) => receipt.metrics?.splitHash).filter((hash): hash is string => typeof hash === "string"))],
-    duplicateTirionRunIds: [...starts].filter(([, count]) => count > 1).map(([runId]) => runId),
+    duplicateTirionRunIds: [...duplicateRunIds],
   };
 }
 

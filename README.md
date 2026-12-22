@@ -63,4 +63,4 @@ The rehearsal note records the controller PID killed with `SIGKILL` while the fi
 
 This project is released under the MIT License; see [`LICENSE`](LICENSE).
 
-Antigravity was used for pre-build planning and documentation. Tirion was used as the primary coding tool. No other secondary AI tools were used.
+Antigravity was used for pre-build planning and documentation. Tirion was used as the primary coding tool. Claude Code was used as a secondary tool for a pre-submission review, reliability fixes, and regression tests.
