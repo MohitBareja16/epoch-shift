@@ -1,5 +1,4 @@
 /** Render the Morning Report from invented data. Output is labelled as a demo and never written to runs/. */
-import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { renderReport } from "../src/report/render.ts";
@@ -90,7 +89,6 @@ async function main(): Promise<void> {
     clock = finish + 25 * 60_000;
   }
   await writeFile(join(shiftDir, "events.jsonl"), `${events.map((entry) => JSON.stringify(entry)).join("\n")}\n`, "utf8");
-  execFileSync("python3", ["scripts/demo_diagnostics.py"], { stdio: "inherit" });
   const result = await renderReport({ shiftId: SHIFT, runsDir: output, brief: BRIEF, demo: true });
   console.log(`Wrote demo report: ${result.htmlPath}`);
 }
