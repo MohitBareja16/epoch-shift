@@ -108,6 +108,7 @@ test("engineer sends bounded shell-free Tirion prompt with retry feedback", asyn
   assert.ok(args.includes("--ephemeral"));
   assert.ok(args[args.indexOf("-p") + 1].includes("Fix the split hash mismatch"));
   assert.match(args[args.indexOf("-p") + 1] ?? "", /do not repeat them: run-004/);
+  assert.match(args[args.indexOf("-p") + 1] ?? "", /compiles with python3 -m py_compile; do not run test suites or training/);
 });
 
 test("morning editor offline response cannot add numeric values", async () => {

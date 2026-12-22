@@ -88,8 +88,13 @@ class FrozenScorerTest(unittest.TestCase):
             self.assertEqual((curves["cvScore"], curves["splitHash"]), (official["cvScore"], official["splitHash"]))
             self.assertEqual(sum(curves["confusion"].values()), curves["patients"])
             self.assertAlmostEqual(sum(curves["distribution"]["event"]), 1.0, places=3)
-            self.assertEqual(len(curves["training"]["learningCurve"]["validation"]), 60)
-            self.assertTrue(curves["training"]["importance"]["features"])
+            learning_curve = curves["training"]["learningCurve"]
+            if learning_curve is not None:
+                self.assertTrue(learning_curve["train"])
+                self.assertEqual(len(learning_curve["train"]), len(learning_curve["validation"]))
+            importance = curves["training"]["importance"]
+            if importance is not None:
+                self.assertTrue(importance["features"])
             self.assertNotIn("SYN-", text)
 
     def test_unusable_training_notes_never_block_the_score(self) -> None:

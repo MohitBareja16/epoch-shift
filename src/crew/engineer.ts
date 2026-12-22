@@ -54,6 +54,7 @@ export class Engineer {
       "Keep the train(data_dir, output_dir, seed, run_id) signature and the metrics.json fields, and write oof.csv (USUBJID, risk) with one out-of-fold prediction per training subject; a frozen scorer recomputes the score from it. Keep the TrainingNotes calls (pass each fitted fold model and its held-out rows); they feed the morning report.",
       "Never use PROGRESS or PROGRESSDAY as predictors, and never fit a model, encoder, or imputer on the fold being predicted.",
       "Do not run commands outside the supplied worktree. Do not change frozen or unlisted files.",
+      "Check only that the edited Python file compiles with python3 -m py_compile; do not run test suites or training, because the controller trains, scores and verifies the change afterwards.",
     ].filter(Boolean).join("\n");
     const absoluteWorktree = resolve(input.worktreeDir);
     const result = await this.execute(this.command, ["-C", absoluteWorktree, "-p", prompt, "--access", input.access ?? "workspace", "--format", "result-json", "--ephemeral"], { cwd: absoluteWorktree, timeout: input.timeoutMs ?? 120_000, shell: false });
