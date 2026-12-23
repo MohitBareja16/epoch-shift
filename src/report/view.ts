@@ -46,7 +46,7 @@ function todoItem(action: MorningAction, index: number): string {
 
 function todaySection(view: ReportView): string {
   const actions = morningActions(view.receipts, view.brief);
-  const todo = actions.length > 0 ? `<ol class="todo" data-shift="${escapeHtml(view.stats.shiftId)}">${actions.map(todoItem).join("")}</ol>` : "<p>Nothing is waiting for you.</p>";
+  const todo = actions.length > 0 ? `<ol class="todo" data-shift="${escapeHtml(view.stats.shiftId)}">${actions.map((action, index) => todoItem(action, index)).join("")}</ol>` : "<p>Nothing is waiting for you.</p>";
   const next = view.brief.nextNightQueue.slice(0, 3).map((item) => `<li>${escapeHtml(item)}</li>`).join("");
   const queue = next ? `<ol class="queue">${next}</ol>` : "<p>No recommendations recorded.</p>";
   return `<section id="today"><div class="split"><div><h2>Needs you today</h2>${todo}</div><aside><h3>Morning brief</h3><p class="narrative">${escapeHtml(view.brief.narrative)}</p><h3>Next night&#39;s queue</h3>${queue}</aside></div></section>`;
