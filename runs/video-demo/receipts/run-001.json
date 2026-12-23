@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "shiftId": "video-demo",
+  "runId": "run-001",
+  "attempt": 0,
+  "outcome": "READY_FOR_REVIEW",
+  "hypothesis": {
+    "id": "reduce-boosting-iterations-25",
+    "title": "Cut boosting iterations from 60 to 25",
+    "category": "regularization",
+    "rationale": "The only finished run, run-000, scored CV 0.6054 with an overfit gap of 0.152. Its learning curve shows validation loss was lowest at iteration 25 and rose afterwards, so later iterations overfit. Stopping at 25 should shrink that gap and may improve risk ranking across folds. The learning curve measures loss rather than Harrell C-index, so a C-index gain is not guaranteed. The value 25 was also read from validation folds, so the CV estimate may be slightly optimistic.",
+    "expectedDirection": "increase",
+    "plannedChange": "In target/train.py, change max_iter from 60 to 25 in both HistGradientBoostingClassifier constructors (the fold model and the full-data model). Keep max_leaf_nodes=7, learning_rate=0.08, the seeds, the features, the imputation and the split unchanged.",
+    "targetFiles": [
+      "target/train.py"
+    ],
+    "fingerprint": "da5f70d56450fe7c0b396809faf45ff1f8b68c3f70c90a1f019265f622852726",
+    "basedOnRuns": [
+      "run-000"
+    ]
+  },
+  "branch": "exp/video-demo/run-001",
+  "commitSha": "8ea903d17640785b078ef8ab4e191c8512090240",
+  "changedFiles": [
+    "target/train.py"
+  ],
+  "runnerHandle": {
+    "runner": "kaggle",
+    "runId": "run-001",
+    "submittedAt": "2026-12-23T17:35:40.822Z",
+    "artifactDir": "runs/video-demo/artifacts/run-001",
+    "kernelRef": "mohitbareja16/epochshift-runner-run-001-a0-ccb8d115"
+  },
+  "metrics": {
+    "schemaVersion": 1,
+    "runId": "run-001",
+    "splitHash": "f073664cf7e2a5d7c5b4cb28c5bc4beba4a23483bccaaea26d92bab8b7a71bb5",
+    "seed": 42,
+    "metricName": "harrell_c_index",
+    "cvScore": 0.613079731480391,
+    "trainScore": 0.7177234719114356,
+    "foldScores": [
+      0.6129629629629629,
+      0.5647532278799396,
+      0.6674222991111376,
+      0.5906804823365449,
+      0.6414364640883978
+    ],
+    "durationSeconds": 11.776407304000031,
+    "modelFamily": "HistGradientBoostingClassifier",
+    "featureCount": 327,
+    "scoredBy": "target/score.py"
+  },
+  "baselineScore": 0.6054292780591214,
+  "previousBestScore": 0.6054292780591214,
+  "deltaFromBest": 0.007650453421269576,
+  "overfitGap": 0.10464374043104463,
+  "verifierErrors": [],
+  "sonarGate": {
+    "status": "OK",
+    "commitSha": "8ea903d17640785b078ef8ab4e191c8512090240",
+    "failedConditions": [],
+    "checkedAt": "2026-12-23T17:37:41.460Z",
+    "dashboardUrl": "https://sonarcloud.io/dashboard?id=MohitBareja16_epoch-shift&pullRequest=9"
+  },
+  "draftPrUrl": "https://github.com/MohitBareja16/epoch-shift/pull/9",
+  "startedAt": "2026-12-23T17:36:06.496Z",
+  "finishedAt": "2026-12-23T17:37:41.486Z",
+  "durationSeconds": 11.776407304000031,
+  "honestNote": "Metrics passed deterministic verification and SonarQube quality gate.",
+  "baseRunId": "run-000"
+}

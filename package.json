@@ -6,6 +6,7 @@
     "start": "tsx quickstart.ts",
     "test": "node --test test/*.test.ts",
     "test:target": "python3 -m unittest test.test_target",
+    "drill": "node --import tsx scripts/local-rehearsal.ts",
     "shift:start": "tsx src/cli.ts start",
     "shift:resume": "tsx src/cli.ts resume",
     "shift:status": "tsx src/cli.ts status",

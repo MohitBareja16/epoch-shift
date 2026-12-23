@@ -4,6 +4,8 @@ Every ML team babysits experiments at night: start a run, wait, compare, forget 
 
 EpochShift does that shift. It proposes one change, Tirion edits the code, Kaggle trains it, a frozen scorer checks it, SonarQube gates it, and only real gains become draft PRs for a person to review.
 
+[Watch the demo video](https://youtu.be/YWBWaPEYBjI) (2 min 46 s).
+
 It is a local-first, crash-resumable experiment controller for improving survival-analysis models. It runs one bounded hypothesis at a time and isolates edits in `exp/<runId>` worktrees. Every candidate is scored against a frozen baseline. Checkpoints, append-only events, receipts and a morning report are kept as evidence you can review. Publication and SonarQube gates fail closed. Synthetic LocalRunner rehearsals can run without publishing a PR.
 
 ## One real night
@@ -111,14 +113,14 @@ npm run report:demo
 Run a two-iteration synthetic-data LocalRunner rehearsal, including a controller kill/resume drill:
 
 ```bash
-node --import tsx scripts/local-rehearsal.ts
+npm run drill
 ```
 
 ## Pull-the-plug proof and Morning Report
 
 The rehearsal note records the controller PID killed with `SIGKILL` while the first LocalRunner iteration was `RUNNING`, dead-PID lock recovery, and one runner submission followed by reattachment (no duplicate submission). This local-only run deliberately makes zero Tirion calls; the workflow-resume unit test separately asserts that resume makes no second editor call. The receipt identifies the local-only rehearsal gate as skipped rather than claiming a remote PR or SonarQube pass.
 
-The real night above had no crash. Recovery is shown by this drill, not by that night.
+The real night above had no crash. On 23 December we killed a live Kaggle shift (`runs/video-demo`) with `kill -9` during training and resumed it. The log shows `lock_recovered`, `omega_workflow_resumed` and one `runner_submitted` for run-001. See the [event log](runs/video-demo/events.jsonl) and [receipts](runs/video-demo/receipts/). `npm run drill` repeats the test locally on synthetic data without Kaggle.
 
 - [Pull-the-plug proof note](runs/drill-2026-12-20-allowed/NOTE.md)
 - [Morning Report (HTML)](runs/drill-2026-12-20-allowed/report.html)
@@ -130,4 +132,4 @@ The real night above had no crash. Recovery is shown by this drill, not by that 
 
 This project is released under the MIT License; see [`LICENSE`](LICENSE).
 
-Tirion is the main coding tool. It wrote the controller, runners, verifier, SonarQube gate, crew and the Omega workflow engine, and during a shift it makes every experiment edit. Antigravity was used for planning and documentation before the build. Claude Code was the second tool: it reviewed the project and wrote the independent scorer, reliability fixes, learning from finished runs, Weights & Biases tracking, the evaluation charts and the first rebuild of the morning report. It also wrote task specifications for Tirion and tested Tirion's work. Tirion also designed and wrote the current morning report and this README update, and made the commit. Tirion ran on OpenAI models through ChatGPT, and from 22 December 2026 on Claude models through a Claude plan.
+Tirion is the main coding tool. It wrote the controller, runners, verifier, SonarQube gate, crew and the Omega workflow engine, and during a shift it makes every experiment edit. Antigravity was used for planning and documentation before the build. Claude Code was the second tool: it reviewed the project and wrote the independent scorer, reliability fixes, learning from finished runs, Weights & Biases tracking, the evaluation charts and the first rebuild of the morning report. It also wrote task specifications for Tirion and tested Tirion's work. Tirion also designed and wrote the current morning report and this README update, and made the commit. Tirion ran on OpenAI models through ChatGPT, then from 22 December 2026 mostly on Claude models through a Claude plan, and on an OpenAI model again for the drill command.
