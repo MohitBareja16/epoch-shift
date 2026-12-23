@@ -10,7 +10,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import HistGradientBoostingClassifier
+from sklearn.ensemble import BaggingRegressor, HistGradientBoostingRegressor
 from sklearn.impute import SimpleImputer
 from sklearn.pipeline import make_pipeline
 
@@ -61,6 +61,14 @@ def numeric_features(frame: pd.DataFrame) -> pd.DataFrame:
     return features.replace([np.inf, -np.inf], np.nan)
 
 
+def martingale_residuals(events: np.ndarray, times: np.ndarray) -> np.ndarray:
+    """Return event minus Nelson-Aalen cumulative hazard, computed from these rows only."""
+    event_times, event_counts = np.unique(times[events == 1], return_counts=True)
+    at_risk = len(times) - np.searchsorted(np.sort(times), event_times, side="left")
+    cumulative_hazard = np.concatenate(([0.0], np.cumsum(event_counts / at_risk)))
+    return events - cumulative_hazard[np.searchsorted(event_times, times, side="right")]
+
+
 def train(data_dir: Path, output_dir: Path, seed: int, run_id: str) -> dict[str, Any]:
     """Fit seeded fold models and write the MetricPayload contract."""
     started = time.monotonic()
@@ -83,9 +91,9 @@ def train(data_dir: Path, output_dir: Path, seed: int, run_id: str) -> dict[str,
     for fold in range(5):
         train_indices = np.flatnonzero(np.asarray(fold_values) != fold)
         valid_indices = np.flatnonzero(np.asarray(fold_values) == fold)
-        model = make_pipeline(SimpleImputer(strategy="median"), HistGradientBoostingClassifier(max_iter=60, max_leaf_nodes=7, learning_rate=0.08, random_state=seed + fold))
-        model.fit(predictors.iloc[train_indices], target[train_indices])
-        risk = model.predict_proba(predictors.iloc[valid_indices])[:, 1]
+        model = make_pipeline(SimpleImputer(strategy="median"), BaggingRegressor(estimator=HistGradientBoostingRegressor(max_iter=25, max_leaf_nodes=3, learning_rate=0.08, random_state=seed + fold), n_estimators=25, max_samples=0.8, bootstrap=False, max_features=1.0, random_state=seed + fold))
+        model.fit(predictors.iloc[train_indices], martingale_residuals(target[train_indices], times[train_indices]))
+        risk = model.predict(predictors.iloc[valid_indices])
         all_risks[valid_indices] = risk
         fold_scores.append(harrell_c_index(target[valid_indices], times[valid_indices], risk))
         notes.add_fold(model, predictors.iloc[train_indices], target[train_indices], predictors.iloc[valid_indices], target[valid_indices])
@@ -95,14 +103,14 @@ def train(data_dir: Path, output_dir: Path, seed: int, run_id: str) -> dict[str,
     notes.write(output_dir)
     cv_score = harrell_c_index(target, times, all_risks)
     assert_finite_scores(fold_scores + [cv_score])
-    full_model = make_pipeline(SimpleImputer(strategy="median"), HistGradientBoostingClassifier(max_iter=60, max_leaf_nodes=7, learning_rate=0.08, random_state=seed))
-    full_model.fit(predictors, target)
-    train_score = harrell_c_index(target, times, full_model.predict_proba(predictors)[:, 1])
+    full_model = make_pipeline(SimpleImputer(strategy="median"), BaggingRegressor(estimator=HistGradientBoostingRegressor(max_iter=25, max_leaf_nodes=3, learning_rate=0.08, random_state=seed), n_estimators=25, max_samples=0.8, bootstrap=False, max_features=1.0, random_state=seed))
+    full_model.fit(predictors, martingale_residuals(target, times))
+    train_score = harrell_c_index(target, times, full_model.predict(predictors))
     metrics: dict[str, Any] = {
         "schemaVersion": 1, "runId": run_id, "splitHash": split["split_hash"], "seed": seed,
         "metricName": "harrell_c_index", "cvScore": cv_score, "trainScore": train_score,
         "foldScores": fold_scores, "durationSeconds": time.monotonic() - started,
-        "modelFamily": "HistGradientBoostingClassifier", "featureCount": int(predictors.shape[1]),
+        "modelFamily": "HistGradientBoostingRegressor", "featureCount": int(predictors.shape[1]),
     }
     with (output_dir / "metrics.json").open("w", encoding="utf-8") as destination:
         json.dump(metrics, destination, allow_nan=False, indent=2)
