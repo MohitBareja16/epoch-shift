@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cvProgressionChart, shiftTimelineChart, trainValidationGapChart } from "../src/report/charts.ts";
+import { gainWaterfall, shiftTimelineChart, trainValidationGapChart } from "../src/report/charts.ts";
+import { explainRun } from "../src/report/describe.ts";
+import { skyHero, type HeroInput } from "../src/report/hero.ts";
+import { learningSection } from "../src/report/learning.ts";
 import { renderReport } from "../src/report/render.ts";
 import type { RunReceipt } from "../src/types.ts";
 
@@ -25,22 +28,36 @@ async function withTemp(callback: (directory: string) => Promise<void>): Promise
   try { await callback(directory); } finally { await rm(directory, { recursive: true, force: true }); }
 }
 
+function hero(receipts: RunReceipt[], over: Partial<HeroInput> = {}): string {
+  return skyHero({ receipts, baselineScore: 0.65, bestScore: 0.65, bestDelta: 0, startedAt: receipts[0]?.startedAt ?? null, finishedAt: receipts.at(-1)?.finishedAt ?? null, totalHours: 0, accepted: 0, gatePassed: 0, gateBlocked: 0, recoveries: 0, interval: null, crashes: [], caveat: "", wandbUrl: null, ...over });
+}
+
+/** Render receipts and event lines into a temp shift and return both reports. */
+async function rendered(directory: string, entries: RunReceipt[], events: object[] = []): Promise<{ html: string; markdown: string }> {
+  const shiftDir = join(directory, "report-test");
+  await mkdir(join(shiftDir, "receipts"), { recursive: true });
+  for (const entry of entries) await writeFile(join(shiftDir, "receipts", `${entry.runId}.json`), JSON.stringify(entry), "utf8");
+  await writeFile(join(shiftDir, "events.jsonl"), events.map((event) => JSON.stringify(event)).join("\n"), "utf8");
+  const result = await renderReport({ shiftId: "report-test", runsDir: directory });
+  return { html: await readFile(result.htmlPath, "utf8"), markdown: await readFile(result.markdownPath, "utf8") };
+}
+
 test("charts gracefully render no-run and single-run cases with descriptions", () => {
-  assert.match(cvProgressionChart([], null), /No experiment runs recorded/);
+  assert.match(hero([]), /No experiment runs recorded/);
   assert.match(trainValidationGapChart([]), /No experiment runs recorded/);
   assert.match(shiftTimelineChart([]), /No timeline events recorded/);
   const one = receipt("run-000", "BASELINE", 0.65);
-  assert.match(cvProgressionChart([one], 0.65), /aria-label="run-000: Starting model/);
+  assert.match(hero([one]), /aria-label="run-000: Starting model/);
   assert.match(trainValidationGapChart([one]), /Train vs\. validation gap/);
   assert.match(shiftTimelineChart([{ label: "run-000", startedAt: one.startedAt, finishedAt: one.finishedAt, outcome: one.outcome }]), /data-tip="run-000: Baseline/);
 });
 
 test("charts render all-failed and mixed outcome statuses", () => {
   const failed = [receipt("run-001", "BLOCKED_RUNNER", null), receipt("run-002", "BLOCKED_GATE", null)];
-  assert.match(cvProgressionChart(failed, 0.65), /no valid CV score/);
+  assert.match(hero(failed), /no valid CV score/);
   assert.match(trainValidationGapChart(failed), /No valid train\/validation pairs recorded/);
   const mixed = [receipt("run-001", "READY_FOR_REVIEW", 0.8), receipt("run-002", "DISCARDED_NO_GAIN", 0.7), receipt("run-003", "BLOCKED_RUNNER", null)];
-  const chart = cvProgressionChart(mixed, 0.65);
+  const chart = hero(mixed);
   assert.match(chart, /point accepted/);
   assert.match(chart, /point no-gain/);
   assert.match(chart, /point blocked/);
@@ -62,7 +79,7 @@ test("renderer writes self-contained HTML and Markdown including corrupt receipt
   const markdown = await readFile(result.markdownPath, "utf8");
   assert.match(html, /Needs you today/);
   assert.match(html, /Experiment leaderboard/);
-  assert.match(html, /what went wrong/);
+  assert.match(html, /What went wrong/);
   assert.match(html, /MISSING\/CORRUPT RECEIPT/);
   assert.match(html, /Crash recovery and audit integrity/);
   assert.equal(html.match(/<script/g)?.length, 1);
@@ -168,4 +185,88 @@ test("report draws evaluation curves that match the receipt and escapes trainer 
   assert.match(await render(), /No evaluation curves were saved for run-001/);
   await save({ ...diagnosticsFixture(0.7), training: { learningCurve: "bad" } });
   assert.match(await render(), /does not record a loss per iteration/);
+}));
+
+test("hero with one run shorter than an hour has minute labels and no broken numbers", () => {
+  const one = { ...receipt("run-000", "BASELINE", 0.65), finishedAt: "2026-12-21T00:12:00.000Z" };
+  const html = hero([one], { totalHours: 0.2 });
+  assert.match(html, /class="night wide"/);
+  assert.match(html, /class="night narrow"/);
+  assert.match(html, /class="point baseline" href="#run-000"/);
+  assert.match(html, /12 min/);
+  assert.match(html, /class="hour"/);
+  assert.doesNotMatch(html, /NaN|Infinity|undefined/);
+});
+
+test("hero with no accepted runs says nothing beat the baseline", async () => withTemp(async (directory) => {
+  const { html } = await rendered(directory, [receipt("run-000", "BASELINE", 0.65), { ...receipt("run-001", "DISCARDED_NO_GAIN", 0.64), deltaFromBest: -0.01 }]);
+  assert.match(html, /<h1>Nothing beat the baseline of 0\.6500<\/h1>/);
+  assert.match(html, /Same as the baseline/);
+  assert.match(html, /0 of 1/);
+  assert.doesNotMatch(html, /class="best-label"|id="learned"|NaN/);
+}));
+
+test("a crash is drawn and reported with the real stop and resume times", async () => withTemp(async (directory) => {
+  const stopped = new Date(2026, 11, 21, 3, 12);
+  const resumed = new Date(2026, 11, 21, 3, 13);
+  const entry = { ...receipt("run-001", "READY_FOR_REVIEW", 0.7), startedAt: new Date(2026, 11, 21, 3, 0).toISOString(), finishedAt: new Date(2026, 11, 21, 3, 30).toISOString() };
+  const { html, markdown } = await rendered(directory, [entry], [{ ts: stopped.toISOString(), runId: "run-001", event: "workflow_step" }, { ts: resumed.toISOString(), runId: "system", event: "lock_recovered" }]);
+  assert.match(html, /Controller stopped 03:12, resumed 03:13/);
+  assert.match(html, /1 min with the controller down/);
+  assert.match(markdown, /Controller stopped 03:12, resumed 03:13/);
+}));
+
+function idea(runId: string, outcome: RunReceipt["outcome"], basedOnRuns: string[] | undefined, hour: number, title = runId): RunReceipt {
+  const entry = receipt(runId, outcome, 0.7);
+  const hypothesis = entry.hypothesis ? { ...entry.hypothesis, title, basedOnRuns } : null;
+  return { ...entry, hypothesis, startedAt: `2026-12-21T0${hour}:00:00.000Z` };
+}
+
+test("the learning chain nests each idea under its recorded source only", () => {
+  const html = learningSection([idea("run-001", "READY_FOR_REVIEW", undefined, 1), idea("run-002", "DISCARDED_NO_GAIN", ["run-001"], 2), idea("run-003", "BLOCKED_RUNNER", ["run-002", "run-001"], 3), idea("run-004", "DISCARDED_NO_GAIN", ["run-009"], 4)]);
+  assert.match(html, /href="#run-001">run-001<[\s\S]*<ul><li>[\s\S]*href="#run-002"[\s\S]*<ul><li>[\s\S]*href="#run-003"/);
+  assert.match(html, /Also drew on <span class="run-id">run-001<\/span>\./);
+  assert.match(html, /no recorded link[\s\S]*href="#run-004"[\s\S]*Drew on <span class="run-id">run-009<\/span>\./);
+  assert.match(html, /<a class="run-id" href="#run-002">run-002<\/a>/);
+  assert.equal(learningSection([receipt("run-000", "BASELINE", 0.65), idea("run-001", "READY_FOR_REVIEW", ["run-000"], 1)]), "");
+});
+
+test("new sections escape hostile text", async () => withTemp(async (directory) => {
+  const hostile = "\"><script>alert(1)</script>";
+  const first = idea("run-001", "BLOCKED_RUNNER", undefined, 1, hostile);
+  const second = idea("run-002", "BLOCKED_GATE", ["run-001"], 2, hostile);
+  if (second.hypothesis) second.hypothesis = { ...second.hypothesis, rationale: hostile, plannedChange: hostile };
+  const { html, markdown } = await rendered(directory, [
+    { ...first, honestNote: hostile },
+    { ...second, sonarGate: { status: "ERROR", commitSha: "sha", checkedAt: second.startedAt, failedConditions: [hostile] } },
+  ]);
+  assert.equal(html.match(/<script/g)?.length, 1);
+  assert.match(html, /id="learned"/);
+  assert.match(html, /&lt;script&gt;/);
+  assert.doesNotMatch(markdown, /<script/);
+}));
+
+test("what improved the model shows the score and folds up, not the planned change", () => {
+  const base = receipt("run-000", "BASELINE", 0.65);
+  const better = receipt("run-001", "READY_FOR_REVIEW", 0.618);
+  if (better.metrics) better.metrics.foldScores = [0.7, 0.7, 0.7, 0.7, 0.6];
+  if (base.metrics) base.metrics.foldScores = [0.65, 0.65, 0.65, 0.65, 0.65];
+  const html = gainWaterfall([better], 0.6, [base, better]);
+  assert.match(html, /<h3>Regularize<\/h3><p>0\.6180 after this change, 4 of 5 folds up<\/p>/);
+  assert.doesNotMatch(html, /Increase alpha/);
+  assert.match(gainWaterfall([better], 0.6, [better]), /<p>0\.6180 after this change<\/p>/);
+});
+
+test("a zero change is explained differently from a tiny gain", () => {
+  const noGain = receipt("run-001", "DISCARDED_NO_GAIN", 0.65);
+  assert.equal(explainRun({ ...noGain, deltaFromBest: 0 }), "Scored exactly the same as the best run at the time, so the change probably had no effect.");
+  assert.equal(explainRun({ ...noGain, deltaFromBest: 0.00001 }), "Gained only 0.0000.");
+});
+
+test("when nothing failed the report says how that was checked", async () => withTemp(async (directory) => {
+  const { html, markdown } = await rendered(directory, [receipt("run-000", "BASELINE", 0.65), receipt("run-001", "READY_FOR_REVIEW", 0.7)]);
+  for (const text of [html, markdown]) {
+    assert.match(text, /0 failures recorded — verify logs for completeness\./);
+    assert.match(text, /Checked 2 receipts for blocked and no-gain results/);
+  }
 }));

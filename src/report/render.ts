@@ -3,7 +3,8 @@ import { join } from "node:path";
 import type { RunReceipt } from "../types.ts";
 import type { MorningBrief } from "../crew/morning-editor.ts";
 import type { TimelineEntry } from "./charts.ts";
-import { bestLineage, explainRun, foldsHigher, formatChange, formatScore, headline, morningActions, outcomeLabel, plural, resultKind, runTitle, tally } from "./describe.ts";
+import { bestLineage, explainRun, outcomeLabel, runTitle } from "./describe.ts";
+import { buildMarkdown } from "./markdown.ts";
 import { loadDiagnostics } from "./diagnostics.ts";
 import { readTrackingLinks } from "../tracking/shift-tracking.ts";
 import { buildHtml } from "./view.ts";
@@ -169,31 +170,6 @@ function rankRows(rows: ReceiptRow[]): ReceiptRow[] {
   });
 }
 
-function markdownCell(text: string): string {
-  return text.replaceAll("|", "\\|").replace(/\s+/g, " ");
-}
-
-function buildMarkdown(rows: ReceiptRow[], receipts: RunReceipt[], stats: ReportStats, brief: MorningBrief, demo: boolean): string {
-  const failures = receipts.filter((receipt) => ["blocked", "no-gain"].includes(resultKind(receipt.outcome)));
-  const table = rows.map(({ receipt, file }) => {
-    if (!receipt) return `| ${file} | MISSING/CORRUPT RECEIPT | — | — | — | — | — |`;
-    const folds = foldsHigher(receipt, receipts);
-    const links = `[receipt](receipts/${file})${receipt.draftPrUrl ? ` · [PR](${receipt.draftPrUrl})` : ""}`;
-    return `| ${receipt.runId} | ${markdownCell(runTitle(receipt))} | ${outcomeLabel(receipt.outcome)} | ${formatScore(receipt.metrics?.cvScore)} | ${formatChange(receipt.deltaFromBest)} | ${folds ? `${folds.higher}/${folds.total}` : "—"} | ${links} |`;
-  });
-  return `${[
-    ...(demo ? ["> Demo data. These numbers are invented and are not from a real shift.", ""] : []),
-    `# ${headline(receipts, stats.baselineScore, stats.bestScore)}`, "",
-    `${tally(receipts)} Shift ${stats.shiftId} ran for ${stats.totalHours.toFixed(2)} hours on ${stats.runner}. Crashes recovered: ${stats.recoveries}.`, "",
-    "## Needs you today", ...morningActions(receipts, brief).map((action, index) => `${index + 1}. **${action.title}.** ${action.detail}${action.url ? ` [Open draft PR](${action.url})` : ""}`), "",
-    "## Morning brief", brief.narrative, "",
-    "## Experiment leaderboard", "| Run | What was tried | Result | Score | Change | Folds up | Links |", "|---|---|---|---:|---:|---:|---|", ...table, "", selectionCaveat(receipts), "",
-    "## What went wrong", ...(failures.length > 0 ? failures.map((receipt) => `- **${receipt.runId}, ${outcomeLabel(receipt.outcome).toLowerCase()}:** ${explainRun(receipt)}`) : ["0 failures recorded — verify logs for completeness."]), "",
-    "## Crash recovery and audit integrity", `Events: ${stats.events}; lock takeovers: ${stats.recoveries}; SonarQube: ${stats.gatePassed} passed, ${stats.gateBlocked} stopped; split hashes: ${stats.splitHashes.join(", ") || "none"}; duplicate Tirion runs: ${stats.duplicateTirionRunIds.join(", ") || "none"}.`, "",
-    "## Next night's queue", ...brief.nextNightQueue.slice(0, 3).map((item) => `- ${item}`),
-  ].join("\n")}\n`;
-}
-
 export async function summarizeReport(shiftId: string, runsDir = "runs"): Promise<ReportStats> {
   const shiftDir = join(runsDir, shiftId);
   const rows = await readReceiptRows(join(shiftDir, "receipts"));
@@ -222,8 +198,9 @@ export async function renderReport(options: RenderReportOptions): Promise<{ html
   const htmlPath = join(shiftDir, "report.html");
   const markdownPath = join(shiftDir, "report.md");
   await mkdir(shiftDir, { recursive: true });
-  await writeFile(htmlPath, buildHtml({ rows: ranked, receipts, timeline: runTimeline(eventResult.events, receipts), stats, brief, caveat: selectionCaveat(receipts), demo: options.demo ?? false, diagnostics, trackingLinks: await readTrackingLinks(shiftDir) }), { encoding: "utf8" });
-  await writeFile(markdownPath, buildMarkdown(ranked, receipts, stats, brief, options.demo ?? false), { encoding: "utf8" });
+  const shared = { rows: ranked, receipts, timeline: runTimeline(eventResult.events, receipts), stats, brief, caveat: selectionCaveat(receipts), corruptLines: eventResult.corruptLines, demo: options.demo ?? false, diagnostics };
+  await writeFile(htmlPath, buildHtml({ ...shared, trackingLinks: await readTrackingLinks(shiftDir) }), { encoding: "utf8" });
+  await writeFile(markdownPath, buildMarkdown(shared), { encoding: "utf8" });
   const warnings = rows.filter((row) => row.warning).map((row) => `${row.file}: ${row.warning}`);
   if (eventResult.corruptLines > 0) warnings.push(`${eventResult.corruptLines} corrupt event lines`);
   return { htmlPath, markdownPath, stats, warnings };

@@ -1,7 +1,7 @@
 import { NEAR_END, type Diagnostics } from "./diagnostics.ts";
 import { autoAxis, empty, escapeHtml, frame, hoverStrips, key, line, niceTicks, stepLine, svg, unitAxis, type Frame } from "./plot.ts";
 
-const WIDTH = 400;
+const WIDTH = 340;
 const HEIGHT = 270;
 const three = (value: number): string => value.toFixed(3);
 const share = (value: number): string => `${Math.round(value * 100)}%`;

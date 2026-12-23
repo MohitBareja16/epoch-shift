@@ -37,6 +37,11 @@ export function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
+export function duration(hours: number): string {
+  const minutes = Math.round(hours * 60);
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
 export function runTitle(receipt: RunReceipt): string {
   return receipt.hypothesis?.title ?? (receipt.outcome === "BASELINE" ? "Starting model" : "No idea was recorded");
 }
@@ -55,18 +60,21 @@ function sentence(text: string): string {
   return /[.!?…]$/.test(trimmed) ? trimmed : `${trimmed}.`;
 }
 
+function explainNoGain(receipt: RunReceipt): string {
+  const delta = receipt.deltaFromBest;
+  if (delta === null) return receipt.honestNote;
+  if (delta === 0) return "Scored exactly the same as the best run at the time, so the change probably had no effect.";
+  if (delta < 0) return `Scored ${Math.abs(delta).toFixed(4)} worse than the best run at the time.`;
+  const needed = /below minDelta ([\d.e-]+)/.exec(receipt.verifierErrors.join(" ") || receipt.honestNote)?.[1];
+  return `Gained only ${delta.toFixed(4)}${needed ? `; it needed at least ${needed}` : ""}.`;
+}
+
 /** Say in plain words why a run ended the way it did, using only recorded fields. */
 export function explainRun(receipt: RunReceipt): string {
   const kind = resultKind(receipt.outcome);
   if (kind === "baseline") return "The score every experiment has to beat.";
   if (kind === "accepted") return "Beat the best score and passed the SonarQube gate.";
-  if (kind === "no-gain") {
-    const delta = receipt.deltaFromBest;
-    const needed = /below minDelta ([\d.e-]+)/.exec(receipt.verifierErrors.join(" ") || receipt.honestNote)?.[1];
-    if (delta === null) return receipt.honestNote;
-    if (delta < 0) return `Scored ${Math.abs(delta).toFixed(4)} worse than the best run at the time.`;
-    return `Gained only ${delta.toFixed(4)}${needed ? `; it needed at least ${needed}` : ""}.`;
-  }
+  if (kind === "no-gain") return explainNoGain(receipt);
   const details = receipt.sonarGate?.status === "ERROR" ? (receipt.sonarGate.failedConditions ?? []).filter((item) => item !== "SonarQube quality gate is ERROR") : [];
   if (details.length > 0) return sentence(`SonarQube rejected the code: ${details.join("; ")}`);
   const outside = /outside=([^;]+)/.exec(receipt.honestNote)?.[1];

@@ -4,6 +4,13 @@ export function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" })[character] ?? character);
 }
 
+/** A link for http(s) addresses only; anything else renders nothing. */
+export function link(url: string | null, label: string, className = ""): string {
+  if (!url || !/^https?:\/\//.test(url)) return "";
+  const style = className ? ` class="${className}"` : "";
+  return `<a${style} href="${escapeHtml(url)}">${escapeHtml(label)}</a>`;
+}
+
 export function empty(message: string): string {
   return `<p class="empty">${escapeHtml(message)}</p>`;
 }
@@ -60,14 +67,14 @@ export function unitAxis(title: string): Axis {
 }
 
 export function frame(width: number, height: number, xAxis: Axis, yAxis: Axis): Frame {
-  const left = 14 + Math.max(...yAxis.ticks.map((tick) => yAxis.format(tick).length), 2) * 7 + (yAxis.title ? 16 : 0);
+  const left = 14 + Math.max(...yAxis.ticks.map((tick) => yAxis.format(tick).length), 2) * 8 + (yAxis.title ? 18 : 0);
   const right = width - 14;
   const top = 14;
-  const bottom = height - (xAxis.title ? 44 : 26);
+  const bottom = height - (xAxis.title ? 46 : 28);
   const x = (value: number): number => left + ((value - xAxis.low) / (xAxis.high - xAxis.low || 1)) * (right - left);
   const y = (value: number): number => bottom - ((value - yAxis.low) / (yAxis.high - yAxis.low || 1)) * (bottom - top);
-  const horizontal = yAxis.ticks.map((tick) => `<line class="grid" x1="${n(left)}" x2="${n(right)}" y1="${n(y(tick))}" y2="${n(y(tick))}"/><text x="${n(left - 8)}" y="${n(y(tick) + 4)}" text-anchor="end">${escapeHtml(yAxis.format(tick))}</text>`).join("");
-  const vertical = xAxis.ticks.map((tick) => `<text x="${n(x(tick))}" y="${n(bottom + 18)}" text-anchor="middle">${escapeHtml(xAxis.format(tick))}</text>`).join("");
+  const horizontal = yAxis.ticks.map((tick) => `<line class="grid" x1="${n(left)}" x2="${n(right)}" y1="${n(y(tick))}" y2="${n(y(tick))}"/><text x="${n(left - 8)}" y="${n(y(tick) + 5)}" text-anchor="end">${escapeHtml(yAxis.format(tick))}</text>`).join("");
+  const vertical = xAxis.ticks.map((tick) => `<text x="${n(x(tick))}" y="${n(bottom + 20)}" text-anchor="middle">${escapeHtml(xAxis.format(tick))}</text>`).join("");
   const titles = `${xAxis.title ? `<text class="axis" x="${n((left + right) / 2)}" y="${height - 6}" text-anchor="middle">${escapeHtml(xAxis.title)}</text>` : ""}${yAxis.title ? `<text class="axis" transform="translate(12 ${n((top + bottom) / 2)}) rotate(-90)" text-anchor="middle">${escapeHtml(yAxis.title)}</text>` : ""}`;
   return { width, height, left, right, top, bottom, x, y, axes: `${horizontal}<line class="zero" x1="${n(left)}" x2="${n(right)}" y1="${n(bottom)}" y2="${n(bottom)}"/>${vertical}${titles}` };
 }
@@ -104,7 +111,7 @@ export function hoverStrips(area: Frame, xs: number[], series: HoverSeries[], he
 }
 
 export function svg(area: Frame, label: string, body: string, className = ""): string {
-  return `<svg class="chart ${className}" viewBox="0 0 ${area.width} ${area.height}" role="group" aria-label="${escapeHtml(label)}">${area.axes}${body}</svg>`;
+  return `<svg class="chart ${className}" viewBox="0 0 ${area.width} ${area.height}" style="max-width:${Math.round(area.width * 1.25)}px" role="group" aria-label="${escapeHtml(label)}">${area.axes}${body}</svg>`;
 }
 
 export function key(entries: Array<{ name: string; label: string; shape?: "line" | "box" }>): string {
