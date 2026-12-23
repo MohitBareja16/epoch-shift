@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "shiftId": "night-kaggle-20261222-b",
+  "runId": "run-012",
+  "attempt": 0,
+  "outcome": "DISCARDED_NO_GAIN",
+  "hypothesis": {
+    "id": "exp-bagging-max-samples-050",
+    "title": "Fit each bagged 3-leaf boosting model on 50% of the training rows instead of 80%",
+    "category": "ensembling",
+    "rationale": "run-011 showed that averaging 25 boosting models fitted on row subsets helped (CV 0.6209, +0.0029), so this extends that accepted idea. With max_samples=0.8 and no bootstrap, any two members share most of their rows and are likely highly correlated, which limits how much variance averaging can remove. Drawing 50% of rows should make the members more different, and the overfit gap is still 0.062. run-007 gained only +0.0003 from sampling features at each split, so this varies the row fraction rather than feature sampling. The gain in run-011 appeared in only 2 of 5 folds, so the expected improvement is modest and uncertain.",
+    "expectedDirection": "increase",
+    "plannedChange": "In target/train.py, change max_samples from 0.8 to 0.5 in both BaggingClassifier constructions (the fold model and the full model). Keep n_estimators=25, bootstrap=False, max_features=1.0, the BaggingClassifier random_state values, the inner HistGradientBoostingClassifier arguments (max_iter=25, max_leaf_nodes=3, learning_rate=0.08, default min_samples_leaf, existing random_state), the features, the median imputation and the split unchanged. Do not use PROGRESS or PROGRESSDAY as predictors.",
+    "targetFiles": [
+      "target/train.py"
+    ],
+    "fingerprint": "bce63ae563d778b4c5cc791219272296bea5bb74af2e52947323898e432ade42",
+    "basedOnRuns": [
+      "run-011",
+      "run-007",
+      "run-004"
+    ]
+  },
+  "branch": "exp/night-kaggle-20261222-b/run-012",
+  "commitSha": "9a0e6903b1b1fa18bc02f437ebe168c730e5090b",
+  "changedFiles": [],
+  "runnerHandle": {
+    "runner": "kaggle",
+    "runId": "run-012",
+    "submittedAt": "2026-12-22T22:05:59.275Z",
+    "artifactDir": "runs/night-kaggle-20261222-b/artifacts/run-012",
+    "kernelRef": "mohitbareja16/epochshift-runner-run-012-a0-a478eeab"
+  },
+  "metrics": {
+    "schemaVersion": 1,
+    "runId": "run-012",
+    "splitHash": "f073664cf7e2a5d7c5b4cb28c5bc4beba4a23483bccaaea26d92bab8b7a71bb5",
+    "seed": 42,
+    "metricName": "harrell_c_index",
+    "cvScore": 0.6216652926628194,
+    "trainScore": 0.6887339535979272,
+    "foldScores": [
+      0.621875,
+      0.5760438209155442,
+      0.6628885044443119,
+      0.6018905653517542,
+      0.652670349907919
+    ],
+    "durationSeconds": 91.18222513299997,
+    "modelFamily": "HistGradientBoostingClassifier",
+    "featureCount": 327,
+    "scoredBy": "target/score.py"
+  },
+  "baselineScore": 0.6054292780591214,
+  "previousBestScore": 0.6209091979743258,
+  "deltaFromBest": 0.0007560946884936914,
+  "overfitGap": 0.06706866093510777,
+  "verifierErrors": [
+    "V6 improvement 0.0007560946884936914 is below minDelta 0.002"
+  ],
+  "sonarGate": null,
+  "draftPrUrl": null,
+  "startedAt": "2026-12-22T22:05:09.832Z",
+  "finishedAt": "2026-12-22T22:08:21.517Z",
+  "durationSeconds": 91.18222513299997,
+  "honestNote": "V6 improvement 0.0007560946884936914 is below minDelta 0.002",
+  "baseRunId": "run-011"
+}

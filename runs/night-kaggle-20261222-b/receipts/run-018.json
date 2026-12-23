@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "shiftId": "night-kaggle-20261222-b",
+  "runId": "run-018",
+  "attempt": 0,
+  "outcome": "DISCARDED_NO_GAIN",
+  "hypothesis": {
+    "id": "run-018-blend-classifier-and-martingale-risk",
+    "title": "Average the martingale-residual regressor with the bagged PROGRESS classifier",
+    "category": "ensembling",
+    "rationale": "run-017 raised CV to 0.6238 (+0.0029) by fitting martingale residuals, but only 2 of 5 folds improved. The binary-label bagged model from run-011 scored 0.6209 with the same trees and features. The two targets use follow-up time differently, so their errors may differ enough that an equal-weight average ranks subjects better on more folds. The gain is not certain, because both models see the same predictors. This differs from run-006, which blended in a much weaker linear model and lost 0.0229. Here both members are tree ensembles that have scored well on their own.",
+    "expectedDirection": "increase",
+    "plannedChange": "In target/train.py, keep the existing BaggingRegressor pipeline unchanged and add a second pipeline for each fold and for the full model: make_pipeline(SimpleImputer(strategy=\"median\"), BaggingClassifier(estimator=HistGradientBoostingClassifier(max_iter=25, max_leaf_nodes=3, learning_rate=0.08, random_state=<seed + fold for fold models, seed for the full model>), n_estimators=25, max_samples=0.8, bootstrap=False, max_features=1.0, random_state=<the same value>)). Fit it on the binary PROGRESS target of the same rows as the regressor: training-fold rows for each fold model and all rows for the full model. Use 0.5 * regressor.predict(X) + 0.5 * classifier.predict_proba(X)[:, 1] as the risk for the validation rows and for the train score. Do not clip, rescale or rank-transform either output, and do not tune the weight. Put the averaging in one small helper used by both places. Import BaggingClassifier and HistGradientBoostingClassifier, and set modelFamily in the metrics payload to \"MartingaleRegressorClassifierBlend\". Keep passing the regressor pipeline and the binary target to notes.add_fold, so target/explain.py needs no edit. Keep martingale_residuals, the features, the median imputation, the seeds, the split and harrell_c_index unchanged. Use PROGRESS and PROGRESSDAY only to build training targets, never as predictors.",
+    "targetFiles": [
+      "target/train.py"
+    ],
+    "fingerprint": "bfed332fec8d23a6ec20683e64983d65affcd5bea99eb0584e74883fdb846e14",
+    "basedOnRuns": [
+      "run-017",
+      "run-011",
+      "run-006"
+    ]
+  },
+  "branch": "exp/night-kaggle-20261222-b/run-018",
+  "commitSha": "710be1163ac10416b2458adc6a3e8e0cf221f4da",
+  "changedFiles": [],
+  "runnerHandle": {
+    "runner": "kaggle",
+    "runId": "run-018",
+    "submittedAt": "2026-12-23T00:26:23.393Z",
+    "artifactDir": "runs/night-kaggle-20261222-b/artifacts/run-018",
+    "kernelRef": "mohitbareja16/epochshift-runner-run-018-a0-a478eeab"
+  },
+  "metrics": {
+    "schemaVersion": 1,
+    "runId": "run-018",
+    "splitHash": "f073664cf7e2a5d7c5b4cb28c5bc4beba4a23483bccaaea26d92bab8b7a71bb5",
+    "seed": 42,
+    "metricName": "harrell_c_index",
+    "cvScore": 0.624958191025792,
+    "trainScore": 0.6861076433871157,
+    "foldScores": [
+      0.6476851851851851,
+      0.5833659381812084,
+      0.6480343613911591,
+      0.6129794582803126,
+      0.6523634131368938
+    ],
+    "durationSeconds": 57.60994568299998,
+    "modelFamily": "MartingaleRegressorClassifierBlend",
+    "featureCount": 327,
+    "scoredBy": "target/score.py"
+  },
+  "baselineScore": 0.6054292780591214,
+  "previousBestScore": 0.6238205158403015,
+  "deltaFromBest": 0.001137675185490461,
+  "overfitGap": 0.06114945236132374,
+  "verifierErrors": [
+    "V6 improvement 0.001137675185490461 is below minDelta 0.002"
+  ],
+  "sonarGate": null,
+  "draftPrUrl": null,
+  "startedAt": "2026-12-23T00:25:28.656Z",
+  "finishedAt": "2026-12-23T00:28:10.581Z",
+  "durationSeconds": 57.60994568299998,
+  "honestNote": "V6 improvement 0.001137675185490461 is below minDelta 0.002",
+  "baseRunId": "run-017"
+}

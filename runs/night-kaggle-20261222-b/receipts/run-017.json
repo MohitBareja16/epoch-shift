@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "shiftId": "night-kaggle-20261222-b",
+  "runId": "run-017",
+  "attempt": 0,
+  "outcome": "READY_FOR_REVIEW",
+  "hypothesis": {
+    "id": "martingale-residual-target",
+    "title": "Fit the bagged 3-leaf boosting models to Nelson-Aalen martingale residuals instead of the binary PROGRESS label",
+    "category": "model_family",
+    "rationale": "The metric is Harrell's C, which ranks by event time, but every model so far was fitted to the binary PROGRESS label. run-008 tried to use follow-up time through censoring weights on that classifier and lost 0.0017. A martingale residual target instead puts both event status and time into the training target, which has not been tried. It keeps what worked: 3-leaf trees from run-004 and bagging from run-011. Recent small changes, such as +0.0010 in run-016 and +0.0000 in run-013, suggest that further tuning or minor encoding on the current objective has little left to give. The gain is not certain, because this changes the training objective.",
+    "expectedDirection": "increase",
+    "plannedChange": "In target/train.py, change only the training target and the estimator type needed to fit it. Add one small helper that takes the PROGRESS and PROGRESSDAY arrays of the rows being fitted and returns, for each row, PROGRESS - H(PROGRESSDAY). H is the Nelson-Aalen cumulative hazard computed from those same rows: the sum, over distinct event times t <= the row's time, of (events at t) / (rows with PROGRESSDAY >= t). Use training-fold rows only for each fold model and all rows for the full model. In both pipelines, replace BaggingClassifier with BaggingRegressor and HistGradientBoostingClassifier with HistGradientBoostingRegressor (default squared_error loss). Fit on the residuals and use model.predict as the risk for the validation rows and for the train score, so a higher value means higher risk. Do not clip or rescale the predictions. Keep max_iter=25, max_leaf_nodes=3, learning_rate=0.08, the default min_samples_leaf, n_estimators=25, max_samples=0.8, bootstrap=False, max_features=1.0, all random_state values, the features, the median imputation, the split and harrell_c_index unchanged. Set modelFamily in the metrics payload to \"HistGradientBoostingRegressor\" and remove the unused classifier imports. Keep passing the binary target to notes.add_fold. target/explain.py needs no edit: it has no predict_proba on a regressor, catches the AttributeError and records no importance or learning curve. The calibration diagnostic will also be empty because the risks are not in [0, 1]. PROGRESS and PROGRESSDAY are used only to build the training target, never as predictors.",
+    "targetFiles": [
+      "target/train.py"
+    ],
+    "fingerprint": "099832dc451abf41f83290d561e5e6005461903a0beb73a095087967693009bc",
+    "basedOnRuns": [
+      "run-004",
+      "run-008",
+      "run-011",
+      "run-013",
+      "run-016"
+    ]
+  },
+  "branch": "exp/night-kaggle-20261222-b/run-017",
+  "commitSha": "d6658bf9391e288195371096d253ee703bbba036",
+  "changedFiles": [
+    "target/train.py"
+  ],
+  "runnerHandle": {
+    "runner": "kaggle",
+    "runId": "run-017",
+    "submittedAt": "2026-12-23T00:03:03.461Z",
+    "artifactDir": "runs/night-kaggle-20261222-b/artifacts/run-017",
+    "kernelRef": "mohitbareja16/epochshift-runner-run-017-a0-a478eeab"
+  },
+  "metrics": {
+    "schemaVersion": 1,
+    "runId": "run-017",
+    "splitHash": "f073664cf7e2a5d7c5b4cb28c5bc4beba4a23483bccaaea26d92bab8b7a71bb5",
+    "seed": 42,
+    "metricName": "harrell_c_index",
+    "cvScore": 0.6238205158403015,
+    "trainScore": 0.6827146390295608,
+    "foldScores": [
+      0.6513310185185185,
+      0.5818009054832038,
+      0.6470202231104217,
+      0.6158274253166091,
+      0.6430939226519337
+    ],
+    "durationSeconds": 28.017401965999994,
+    "modelFamily": "HistGradientBoostingRegressor",
+    "featureCount": 327,
+    "scoredBy": "target/score.py"
+  },
+  "baselineScore": 0.6054292780591214,
+  "previousBestScore": 0.6209091979743258,
+  "deltaFromBest": 0.00291131786597576,
+  "overfitGap": 0.05889412318925924,
+  "verifierErrors": [],
+  "sonarGate": {
+    "status": "OK",
+    "commitSha": "d6658bf9391e288195371096d253ee703bbba036",
+    "failedConditions": [],
+    "checkedAt": "2026-12-23T00:05:03.280Z",
+    "dashboardUrl": "https://sonarcloud.io/dashboard?id=MohitBareja16_epoch-shift&pullRequest=7"
+  },
+  "draftPrUrl": "https://github.com/MohitBareja16/epoch-shift/pull/7",
+  "startedAt": "2026-12-23T00:01:57.085Z",
+  "finishedAt": "2026-12-23T00:05:03.310Z",
+  "durationSeconds": 28.017401965999994,
+  "honestNote": "Metrics passed deterministic verification and SonarQube quality gate.",
+  "baseRunId": "run-011"
+}

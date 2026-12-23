@@ -1,0 +1,56 @@
+{
+  "learningCurve": null,
+  "importance": {
+    "folds": 5,
+    "features": [
+      {
+        "name": "PriorMED_PTMEDSTARTDAY",
+        "drop": 0.02532
+      },
+      {
+        "name": "METALOC4",
+        "drop": 0.02414
+      },
+      {
+        "name": "PriorSUR_SURGERYDAY",
+        "drop": 0.01864
+      },
+      {
+        "name": "META",
+        "drop": 0.00396
+      },
+      {
+        "name": "VS_HRTRATE",
+        "drop": 0.00298
+      },
+      {
+        "name": "PriorMED_PTMEDBRESP",
+        "drop": 0.00222
+      },
+      {
+        "name": "PriorMED_PTMEDREAS",
+        "drop": 0.00184
+      },
+      {
+        "name": "CMATC_37",
+        "drop": 0.0018
+      },
+      {
+        "name": "VS_SYSBP",
+        "drop": 0.00157
+      },
+      {
+        "name": "VS_VSTESTDAY",
+        "drop": 0.0014
+      },
+      {
+        "name": "CTCHLG_11",
+        "drop": 0.00113
+      },
+      {
+        "name": "MHHLG_15",
+        "drop": 0.0011
+      }
+    ]
+  }
+}

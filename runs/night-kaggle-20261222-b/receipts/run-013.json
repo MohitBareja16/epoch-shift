@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "shiftId": "night-kaggle-20261222-b",
+  "runId": "run-013",
+  "attempt": 0,
+  "outcome": "DISCARDED_NO_GAIN",
+  "hypothesis": {
+    "id": "primary-table-categorical-onehot",
+    "title": "One-hot encode the low-cardinality text columns of train.csv",
+    "category": "feature_engineering",
+    "rationale": "The last tuning steps have levelled off: run-005 (+0.0005), run-007 (+0.0003) and run-012 (+0.0008) were too small to keep. Changes that added more summaries of the history tables also failed (run-003 -0.0015, run-010 -0.0008). The run-011 bagged 3-leaf model has a moderate overfit gap (0.062) and remains the base. numeric_features keeps only numeric columns, so any text-valued baseline columns in train.csv never reach the model, and no run has tried them. The data was not available in this advisory turn, so whether such columns exist is unverified; if there are none, the run should be reported as blocked.",
+    "expectedDirection": "increase",
+    "plannedChange": "In target/train.py, inside load_dataset, one-hot encode the non-numeric columns of the primary train.csv table only. Select columns other than USUBJID, PROGRESS and PROGRESSDAY that are not numeric and have between 2 and 20 distinct non-null values. Encode them with pandas.get_dummies using dummy_na=False and dtype=float (boolean dummies would be dropped by numeric_features), so missing values give all zeros. Do this on the copied primary frame before the relational merges. Do not encode any relational table. Keep the existing mean aggregates, both BaggingClassifier constructions (n_estimators=25, max_samples=0.8, bootstrap=False, max_features=1.0), the inner HistGradientBoostingClassifier arguments (max_iter=25, max_leaf_nodes=3, learning_rate=0.08), the random_state values, the median imputation and the split unchanged. Do not use PROGRESS or PROGRESSDAY as predictors. If the real train.csv has no qualifying column, report the run as blocked instead of substituting another change. The synthetic fixture may have none, so the code must still run when no column qualifies.",
+    "targetFiles": [
+      "target/train.py"
+    ],
+    "fingerprint": "6f4e02ee182e4cbf0ac33c1b5533c388a97a54fffc3f6a193bb3499ade902049",
+    "basedOnRuns": [
+      "run-003",
+      "run-005",
+      "run-007",
+      "run-010",
+      "run-011",
+      "run-012"
+    ]
+  },
+  "branch": "exp/night-kaggle-20261222-b/run-013",
+  "commitSha": "d6df0304119d4cb7099c71eb93258818e869582a",
+  "changedFiles": [],
+  "runnerHandle": {
+    "runner": "kaggle",
+    "runId": "run-013",
+    "submittedAt": "2026-12-22T22:29:53.457Z",
+    "artifactDir": "runs/night-kaggle-20261222-b/artifacts/run-013",
+    "kernelRef": "mohitbareja16/epochshift-runner-run-013-a0-a478eeab"
+  },
+  "metrics": {
+    "schemaVersion": 1,
+    "runId": "run-013",
+    "splitHash": "f073664cf7e2a5d7c5b4cb28c5bc4beba4a23483bccaaea26d92bab8b7a71bb5",
+    "seed": 42,
+    "metricName": "harrell_c_index",
+    "cvScore": 0.6209091979743258,
+    "trainScore": 0.6824119656106465,
+    "foldScores": [
+      0.6295717592592592,
+      0.5856016991783578,
+      0.6518522937421702,
+      0.5958310610192086,
+      0.6594843462246777
+    ],
+    "durationSeconds": 72.245724042,
+    "modelFamily": "HistGradientBoostingClassifier",
+    "featureCount": 327,
+    "scoredBy": "target/score.py"
+  },
+  "baselineScore": 0.6054292780591214,
+  "previousBestScore": 0.6209091979743258,
+  "deltaFromBest": 0,
+  "overfitGap": 0.06150276763632079,
+  "verifierErrors": [
+    "V6 improvement 0 is below minDelta 0.002"
+  ],
+  "sonarGate": null,
+  "draftPrUrl": null,
+  "startedAt": "2026-12-22T22:28:47.387Z",
+  "finishedAt": "2026-12-22T22:32:13.444Z",
+  "durationSeconds": 72.245724042,
+  "honestNote": "V6 improvement 0 is below minDelta 0.002",
+  "baseRunId": "run-011"
+}

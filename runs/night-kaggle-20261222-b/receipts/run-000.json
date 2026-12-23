@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "shiftId": "night-kaggle-20261222-b",
+  "runId": "run-000",
+  "attempt": 0,
+  "outcome": "BASELINE",
+  "hypothesis": null,
+  "branch": "main",
+  "commitSha": "ee8f8274ae070c7fb871bb673ff3592141f1c490",
+  "changedFiles": [],
+  "runnerHandle": {
+    "runner": "kaggle",
+    "runId": "run-000",
+    "submittedAt": "2026-12-22T17:54:56.935Z",
+    "artifactDir": "runs/night-kaggle-20261222-b/artifacts/run-000",
+    "kernelRef": "mohitbareja16/epochshift-runner-run-000-a0-a478eeab"
+  },
+  "metrics": {
+    "schemaVersion": 1,
+    "runId": "run-000",
+    "splitHash": "f073664cf7e2a5d7c5b4cb28c5bc4beba4a23483bccaaea26d92bab8b7a71bb5",
+    "seed": 42,
+    "metricName": "harrell_c_index",
+    "cvScore": 0.6054292780591214,
+    "trainScore": 0.7570156636438582,
+    "foldScores": [
+      0.6013310185185186,
+      0.565312168129227,
+      0.6685557477778441,
+      0.5866206144337394,
+      0.6322897483118478
+    ],
+    "durationSeconds": 16.06275019399999,
+    "modelFamily": "HistGradientBoostingClassifier",
+    "featureCount": 327,
+    "scoredBy": "target/score.py"
+  },
+  "baselineScore": 0.6054292780591214,
+  "previousBestScore": 0.6054292780591214,
+  "deltaFromBest": 0,
+  "overfitGap": 0.1515863855847368,
+  "verifierErrors": [],
+  "sonarGate": {
+    "status": "SKIPPED",
+    "commitSha": "ee8f8274ae070c7fb871bb673ff3592141f1c490",
+    "checkedAt": "2026-12-22T17:56:11.935Z"
+  },
+  "draftPrUrl": null,
+  "startedAt": "2026-12-22T17:54:56.935Z",
+  "finishedAt": "2026-12-22T17:56:11.935Z",
+  "durationSeconds": 16.06275019399999,
+  "honestNote": "Frozen baseline metrics recorded for the shift."
+}

@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "shiftId": "night-kaggle-20261222-b",
+  "runId": "run-004",
+  "attempt": 0,
+  "outcome": "READY_FOR_REVIEW",
+  "hypothesis": {
+    "id": "shallower-trees-max-leaf-nodes-3",
+    "title": "Reduce max_leaf_nodes from 7 to 3",
+    "category": "regularization",
+    "rationale": "run-001 showed that lowering model capacity helped: cutting max_iter from 60 to 25 raised CV by 0.0077 and shrank the overfit gap from 0.152 to 0.105. The remaining gap is still large. run-002 showed that constraining leaf size (min_samples_leaf=50) lowered CV without changing the gap, so this turns to a different capacity control, tree complexity. Smaller trees limit high-order interactions that are likely to be noise, while still allowing splits on the main signals such as METALOC4 and PriorSUR_SURGERYDAY. run-003 showed that adding history features did not help, so the features stay as they are. One risk is that validation loss was still lowest at iteration 25, so smaller trees could underfit within the same number of iterations.",
+    "expectedDirection": "increase",
+    "plannedChange": "In target/train.py, change max_leaf_nodes from 7 to 3 in both HistGradientBoostingClassifier constructions (the fold model and the full model). Keep max_iter=25, learning_rate=0.08, the default min_samples_leaf, the seeds, the features, the imputation and the split unchanged.",
+    "targetFiles": [
+      "target/train.py"
+    ],
+    "fingerprint": "e7a5a77309c1ad98906fc181dd7787d8e8d592925eb9c30111393545bf05b48c",
+    "basedOnRuns": [
+      "run-001",
+      "run-002",
+      "run-003"
+    ]
+  },
+  "branch": "exp/night-kaggle-20261222-b/run-004",
+  "commitSha": "b58df22dc467c01c380929b199902a27d08e8dde",
+  "changedFiles": [
+    "target/train.py"
+  ],
+  "runnerHandle": {
+    "runner": "kaggle",
+    "runId": "run-004",
+    "submittedAt": "2026-12-22T19:05:01.983Z",
+    "artifactDir": "runs/night-kaggle-20261222-b/artifacts/run-004",
+    "kernelRef": "mohitbareja16/epochshift-runner-run-004-a0-a478eeab"
+  },
+  "metrics": {
+    "schemaVersion": 1,
+    "runId": "run-004",
+    "splitHash": "f073664cf7e2a5d7c5b4cb28c5bc4beba4a23483bccaaea26d92bab8b7a71bb5",
+    "seed": 42,
+    "metricName": "harrell_c_index",
+    "cvScore": 0.6179743257566835,
+    "trainScore": 0.6717065127782358,
+    "foldScores": [
+      0.6299189814814815,
+      0.5709015706221005,
+      0.6493766032333115,
+      0.5987093255771678,
+      0.659975445058318
+    ],
+    "durationSeconds": 13.66530727199995,
+    "modelFamily": "HistGradientBoostingClassifier",
+    "featureCount": 327,
+    "scoredBy": "target/score.py"
+  },
+  "baselineScore": 0.6054292780591214,
+  "previousBestScore": 0.613079731480391,
+  "deltaFromBest": 0.004894594276292574,
+  "overfitGap": 0.05373218702155225,
+  "verifierErrors": [],
+  "sonarGate": {
+    "status": "OK",
+    "commitSha": "b58df22dc467c01c380929b199902a27d08e8dde",
+    "failedConditions": [],
+    "checkedAt": "2026-12-22T19:06:57.401Z",
+    "dashboardUrl": "https://sonarcloud.io/dashboard?id=MohitBareja16_epoch-shift&pullRequest=5"
+  },
+  "draftPrUrl": "https://github.com/MohitBareja16/epoch-shift/pull/5",
+  "startedAt": "2026-12-22T19:04:18.438Z",
+  "finishedAt": "2026-12-22T19:06:57.433Z",
+  "durationSeconds": 13.66530727199995,
+  "honestNote": "Metrics passed deterministic verification and SonarQube quality gate.",
+  "baseRunId": "run-001"
+}

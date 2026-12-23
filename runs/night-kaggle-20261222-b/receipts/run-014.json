@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "shiftId": "night-kaggle-20261222-b",
+  "runId": "run-014",
+  "attempt": 0,
+  "outcome": "DISCARDED_NO_GAIN",
+  "hypothesis": {
+    "id": "native-missing-values-in-bagged-hgb",
+    "title": "Let the bagged boosting models handle missing values natively instead of median imputation",
+    "category": "preprocessing",
+    "rationale": "run-011 showed that the bagged 3-leaf boosting model is the best so far (CV 0.6209), and it is the current model. Two of its top three features are prior-treatment timing columns, PriorSUR_SURGERYDAY and PriorMED_PTMEDSTARTDAY. These are left-merged, so a subject with no such history has a missing value, and median imputation makes that subject look like a typical treated one. HistGradientBoostingClassifier can learn which side of each split missing values go to, so it can use absence as a signal without adding columns or leaf capacity. run-010 (record counts, 0 of 5 folds higher) and run-013 (one-hot encoding, +0.0000) suggest that adding columns is not paying off, while this changes how existing strong features are read. Missing-value handling has not been tried in any run. The overfit gap (0.062) is already moderate after run-001 and run-004, so tree size and iteration settings stay as they are. The gain is a hypothesis and has not been measured.",
+    "expectedDirection": "increase",
+    "plannedChange": "In target/train.py, remove the SimpleImputer(strategy=\"median\") step from both pipelines (the fold model and the full model), so each BaggingClassifier receives the predictors with NaN values intact. make_pipeline may keep the BaggingClassifier as its only step. Remove the now unused SimpleImputer import. Keep both BaggingClassifier constructions (n_estimators=25, max_samples=0.8, bootstrap=False, max_features=1.0, existing random_state values), the inner HistGradientBoostingClassifier arguments (max_iter=25, max_leaf_nodes=3, learning_rate=0.08, default min_samples_leaf, existing random_state), the features, the existing replacement of infinities with NaN, and the split unchanged. Do not use PROGRESS or PROGRESSDAY as predictors. target/explain.py needs no edit, because permutation importance works with NaN inputs. If the installed scikit-learn rejects NaN in BaggingClassifier, or fails on a column that is entirely missing in a training fold, report the run as blocked instead of substituting another change.",
+    "targetFiles": [
+      "target/train.py"
+    ],
+    "fingerprint": "71b6db66a54897af1b20332a21215a3c0b9514a5f5773ccaf21058fdcb60bb89",
+    "basedOnRuns": [
+      "run-001",
+      "run-004",
+      "run-010",
+      "run-011",
+      "run-013"
+    ]
+  },
+  "branch": "exp/night-kaggle-20261222-b/run-014",
+  "commitSha": "e8981c21aaab455ee54daef00e2e4a8894663b81",
+  "changedFiles": [],
+  "runnerHandle": {
+    "runner": "kaggle",
+    "runId": "run-014",
+    "submittedAt": "2026-12-22T22:53:41.474Z",
+    "artifactDir": "runs/night-kaggle-20261222-b/artifacts/run-014",
+    "kernelRef": "mohitbareja16/epochshift-runner-run-014-a0-a478eeab"
+  },
+  "metrics": {
+    "schemaVersion": 1,
+    "runId": "run-014",
+    "splitHash": "f073664cf7e2a5d7c5b4cb28c5bc4beba4a23483bccaaea26d92bab8b7a71bb5",
+    "seed": 42,
+    "metricName": "harrell_c_index",
+    "cvScore": 0.6204051348486633,
+    "trainScore": 0.6805511718289954,
+    "foldScores": [
+      0.6311342592592593,
+      0.5828628919568498,
+      0.6559685020581042,
+      0.598800218142156,
+      0.6460405156537753
+    ],
+    "durationSeconds": 66.55040227399999,
+    "modelFamily": "HistGradientBoostingClassifier",
+    "featureCount": 327,
+    "scoredBy": "target/score.py"
+  },
+  "baselineScore": 0.6054292780591214,
+  "previousBestScore": 0.6209091979743258,
+  "deltaFromBest": -0.000504063125662424,
+  "overfitGap": 0.06014603698033205,
+  "verifierErrors": [
+    "V6 improvement -0.000504063125662424 is below minDelta 0.002"
+  ],
+  "sonarGate": null,
+  "draftPrUrl": null,
+  "startedAt": "2026-12-22T22:52:37.442Z",
+  "finishedAt": "2026-12-22T22:55:30.911Z",
+  "durationSeconds": 66.55040227399999,
+  "honestNote": "V6 improvement -0.000504063125662424 is below minDelta 0.002",
+  "baseRunId": "run-011"
+}

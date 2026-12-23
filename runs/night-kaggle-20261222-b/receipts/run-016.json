@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "shiftId": "night-kaggle-20261222-b",
+  "runId": "run-016",
+  "attempt": 0,
+  "outcome": "DISCARDED_NO_GAIN",
+  "hypothesis": {
+    "id": "exp-run-016-l2-leaf-shrinkage",
+    "title": "Shrink leaf values in the bagged 3-leaf boosting models with an L2 penalty",
+    "category": "regularization",
+    "rationale": "Regularization has paid off most: run-001 and run-004 were both accepted, and run-004 (7 to 3 leaves) raised CV in 4 of 5 folds while cutting the overfit gap from 0.105 to 0.054. Two blunter limits then lowered the score: min_samples_leaf=50 in run-002 (tested on 7-leaf trees) and 2-leaf stumps in run-009. This suggests that restricting which splits are allowed can remove useful signal. An L2 penalty on leaf values has not been tried. It keeps the 3-leaf structure and every candidate split, but shrinks the updates from leaves with little evidence more than those from well-populated leaves. This targets the remaining 0.062 overfit gap of the run-011 bagged model. The gain is uncertain and may be small.",
+    "expectedDirection": "increase",
+    "plannedChange": "In target/train.py, add l2_regularization=5.0 to the inner HistGradientBoostingClassifier in both pipelines (the fold model and the full model). Keep max_iter=25, max_leaf_nodes=3, learning_rate=0.08, the default min_samples_leaf and the existing random_state values. Keep both BaggingClassifier constructions (n_estimators=25, max_samples=0.8, bootstrap=False, max_features=1.0), the features, the median imputation and the split unchanged. Do not use PROGRESS or PROGRESSDAY as predictors.",
+    "targetFiles": [
+      "target/train.py"
+    ],
+    "fingerprint": "927481556846a1cac1d880adc2165d057fe3fc2476749d5063c59a3b28bd9af4",
+    "basedOnRuns": [
+      "run-001",
+      "run-002",
+      "run-004",
+      "run-009",
+      "run-011"
+    ]
+  },
+  "branch": "exp/night-kaggle-20261222-b/run-016",
+  "commitSha": "2f6ace3c4c190dfc977fd8f4ba009d30b36619d8",
+  "changedFiles": [],
+  "runnerHandle": {
+    "runner": "kaggle",
+    "runId": "run-016",
+    "submittedAt": "2026-12-22T23:39:44.838Z",
+    "artifactDir": "runs/night-kaggle-20261222-b/artifacts/run-016",
+    "kernelRef": "mohitbareja16/epochshift-runner-run-016-a0-a478eeab"
+  },
+  "metrics": {
+    "schemaVersion": 1,
+    "runId": "run-016",
+    "splitHash": "f073664cf7e2a5d7c5b4cb28c5bc4beba4a23483bccaaea26d92bab8b7a71bb5",
+    "seed": 42,
+    "metricName": "harrell_c_index",
+    "cvScore": 0.621881992698151,
+    "trainScore": 0.6737321870215522,
+    "foldScores": [
+      0.6259259259259259,
+      0.588508188474652,
+      0.6542981566545367,
+      0.601587590135127,
+      0.6528545119705341
+    ],
+    "durationSeconds": 64.87774756600001,
+    "modelFamily": "HistGradientBoostingClassifier",
+    "featureCount": 327,
+    "scoredBy": "target/score.py"
+  },
+  "baselineScore": 0.6054292780591214,
+  "previousBestScore": 0.6209091979743258,
+  "deltaFromBest": 0.0009727947238252765,
+  "overfitGap": 0.05185019432340121,
+  "verifierErrors": [
+    "V6 improvement 0.0009727947238252765 is below minDelta 0.002"
+  ],
+  "sonarGate": null,
+  "draftPrUrl": null,
+  "startedAt": "2026-12-22T23:39:00.098Z",
+  "finishedAt": "2026-12-22T23:41:35.610Z",
+  "durationSeconds": 64.87774756600001,
+  "honestNote": "V6 improvement 0.0009727947238252765 is below minDelta 0.002",
+  "baseRunId": "run-011"
+}

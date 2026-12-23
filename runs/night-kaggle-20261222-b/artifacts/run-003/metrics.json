@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "runId": "run-003",
+  "splitHash": "f073664cf7e2a5d7c5b4cb28c5bc4beba4a23483bccaaea26d92bab8b7a71bb5",
+  "seed": 42,
+  "metricName": "harrell_c_index",
+  "cvScore": 0.6115463431869038,
+  "trainScore": 0.7212236485690732,
+  "foldScores": [
+    0.6005208333333333,
+    0.5740875300430384,
+    0.6622919525144664,
+    0.5899230442949767,
+    0.6502455494168201
+  ],
+  "durationSeconds": 12.805448310000003,
+  "modelFamily": "HistGradientBoostingClassifier",
+  "featureCount": 332,
+  "scoredBy": "target/score.py"
+}

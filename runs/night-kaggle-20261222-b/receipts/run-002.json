@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "shiftId": "night-kaggle-20261222-b",
+  "runId": "run-002",
+  "attempt": 0,
+  "outcome": "DISCARDED_NO_GAIN",
+  "hypothesis": {
+    "id": "min-samples-leaf-50",
+    "title": "Require at least 50 samples per leaf",
+    "category": "regularization",
+    "rationale": "In run-001, cutting max_iter from 60 to 25 raised CV by 0.0077 (3 of 5 folds higher) and narrowed the overfit gap from 0.152 to 0.105. This suggests that limiting model variance helps here. The remaining gap is still large. Validation loss was lowest at the last of the 25 iterations, so cutting iterations further is a less promising next step. A larger minimum leaf size limits variance in a different way: it stops trees from fitting risk estimates to very small patient subgroups. It currently uses the scikit-learn default of 20. The gain is a hypothesis and has not been measured.",
+    "expectedDirection": "increase",
+    "plannedChange": "In target/train.py, add min_samples_leaf=50 to both HistGradientBoostingClassifier constructions (the fold model and the full model). Keep max_iter=25, max_leaf_nodes=7, learning_rate=0.08, the seeds, the features, the imputation and the split unchanged.",
+    "targetFiles": [
+      "target/train.py"
+    ],
+    "fingerprint": "4211e6cbb761d43418cdee08a7518310199a1652187ced8a3595498814e645b3",
+    "basedOnRuns": [
+      "run-001"
+    ]
+  },
+  "branch": "exp/night-kaggle-20261222-b/run-002",
+  "commitSha": "464fef633da0c8b4522fa7337dc9a1c7a710171f",
+  "changedFiles": [],
+  "runnerHandle": {
+    "runner": "kaggle",
+    "runId": "run-002",
+    "submittedAt": "2026-12-22T18:20:12.339Z",
+    "artifactDir": "runs/night-kaggle-20261222-b/artifacts/run-002",
+    "kernelRef": "mohitbareja16/epochshift-runner-run-002-a0-a478eeab"
+  },
+  "metrics": {
+    "schemaVersion": 1,
+    "runId": "run-002",
+    "splitHash": "f073664cf7e2a5d7c5b4cb28c5bc4beba4a23483bccaaea26d92bab8b7a71bb5",
+    "seed": 42,
+    "metricName": "harrell_c_index",
+    "cvScore": 0.6073878224001884,
+    "trainScore": 0.7123330585325639,
+    "foldScores": [
+      0.60625,
+      0.5627969370074339,
+      0.6558193640756428,
+      0.5996485487487123,
+      0.6295273173726212
+    ],
+    "durationSeconds": 13.084135951999997,
+    "modelFamily": "HistGradientBoostingClassifier",
+    "featureCount": 327,
+    "scoredBy": "target/score.py"
+  },
+  "baselineScore": 0.6054292780591214,
+  "previousBestScore": 0.613079731480391,
+  "deltaFromBest": -0.005691909080202562,
+  "overfitGap": 0.1049452361323755,
+  "verifierErrors": [
+    "V6 improvement -0.005691909080202562 is below minDelta 0.002"
+  ],
+  "sonarGate": null,
+  "draftPrUrl": null,
+  "startedAt": "2026-12-22T18:19:27.309Z",
+  "finishedAt": "2026-12-22T18:21:29.089Z",
+  "durationSeconds": 13.084135951999997,
+  "honestNote": "V6 improvement -0.005691909080202562 is below minDelta 0.002",
+  "baseRunId": "run-001"
+}

@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "shiftId": "night-kaggle-20261222",
+  "runId": "run-001",
+  "attempt": 0,
+  "outcome": "BLOCKED_TIRION",
+  "hypothesis": {
+    "id": "exp-001-max-iter-25",
+    "title": "Reduce boosting iterations from 60 to 25",
+    "category": "regularization",
+    "rationale": "run-000 (the baseline, CV C-index 0.6054, overfit gap 0.152) reached its lowest validation loss at iteration 25 of 60, and the loss rose after that. The later iterations appear to fit noise, so stopping at 25 should narrow the overfit gap and may improve ranking on most folds. The curve measures loss rather than C-index, so the gain in the target metric is not guaranteed.",
+    "expectedDirection": "increase",
+    "plannedChange": "In target/train.py, change max_iter from 60 to 25 in both HistGradientBoostingClassifier constructors (the fold model and the full model used for trainScore), so both stay configured the same way. Keep max_leaf_nodes, learning_rate, seeds, features, imputation and the split unchanged. Use the fixed value rather than enabling early_stopping, so no extra internal validation split is introduced.",
+    "targetFiles": [
+      "target/train.py"
+    ],
+    "fingerprint": "adb5f5e6c44727b444bf6fe34b05b6cc34684e4742e437790f83567938a0f365",
+    "basedOnRuns": [
+      "run-000"
+    ]
+  },
+  "branch": "exp/night-kaggle-20261222/run-001",
+  "commitSha": null,
+  "changedFiles": [],
+  "runnerHandle": null,
+  "metrics": null,
+  "baselineScore": 0.6054292780591214,
+  "previousBestScore": 0.6054292780591214,
+  "deltaFromBest": null,
+  "overfitGap": null,
+  "verifierErrors": [
+    "Unexpected failure after step HYPOTHESIS_READY: Tirion failed: tirion: session sess_2c5311f671c1930a\nwarning: Vortex unavailable: Vortex is not enabled for organization ‘mohitbareja16’. Ask an administrator to enable it, or choose another organizat … plete after 1m 00s · 6 tool calls · 1 failed · 2 files · claude-sonnet-5-6 · 207,277 input and 2,256 output tokens · $0.12 · session sess_2c5311f671c1930a\nwarning: stopped early because the model did not produce a usable result after retrying. Completion recovery stopped: the check still fails after one request, with no file changed since. The check `npm run test:target` still fails · run it again"
+  ],
+  "sonarGate": null,
+  "draftPrUrl": null,
+  "startedAt": "2026-12-22T17:46:55.758Z",
+  "finishedAt": "2026-12-22T17:48:14.233Z",
+  "durationSeconds": 0,
+  "honestNote": "Unexpected failure after step HYPOTHESIS_READY: Tirion failed: tirion: session sess_2c5311f671c1930a\nwarning: Vortex unavailable: Vortex is not enabled for organization ‘mohitbareja16’. Ask an administrator to enable it, or choose another organizat … plete after 1m 00s · 6 tool calls · 1 failed · 2 files · claude-sonnet-5-6 · 207,277 input and 2,256 output tokens · $0.12 · session sess_2c5311f671c1930a\nwarning: stopped early because the model did not produce a usable result after retrying. Completion recovery stopped: the check still fails after one request, with no file changed since. The check `npm run test:target` still fails · run it again",
+  "baseRunId": "run-000"
+}

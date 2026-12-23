@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "runId": "run-015",
+  "splitHash": "f073664cf7e2a5d7c5b4cb28c5bc4beba4a23483bccaaea26d92bab8b7a71bb5",
+  "seed": 42,
+  "metricName": "harrell_c_index",
+  "cvScore": 0.6196914379931693,
+  "trainScore": 0.7049699682016253,
+  "foldScores": [
+    0.626099537037037,
+    0.5909675255715164,
+    0.6644395394619101,
+    0.6021935405683815,
+    0.6320441988950276
+  ],
+  "durationSeconds": 56.78315611800008,
+  "modelFamily": "RandomForestClassifier",
+  "featureCount": 327,
+  "scoredBy": "target/score.py"
+}

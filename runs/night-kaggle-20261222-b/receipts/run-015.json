@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "shiftId": "night-kaggle-20261222-b",
+  "runId": "run-015",
+  "attempt": 0,
+  "outcome": "DISCARDED_NO_GAIN",
+  "hypothesis": {
+    "id": "exp-run-015-shallow-random-forest",
+    "title": "Replace the bagged 3-leaf boosting model with a shallow random forest",
+    "category": "model_family",
+    "rationale": "Variance control has produced all the accepted gains: fewer iterations (run-001), 3-leaf trees (run-004) and averaging 25 subsampled models (run-011). The next steps along the same settings have stalled: 50% subsampling in run-012 gained only +0.0008, and feature sampling in run-007 only +0.0003. A random forest is a different way to average shallow trees, growing each tree independently with per-split feature sampling, and no model_family change has been tried. Run-006 showed that adding a linear model lowers the score sharply (-0.0229), so this stays with tree models. A depth limit of 3 keeps capacity low enough to control the overfit gap (now 0.062) while still allowing interactions among the top features (METALOC4, PriorSUR_SURGERYDAY, PriorMED_PTMEDSTARTDAY). The gain is uncertain and needs to be measured.",
+    "expectedDirection": "increase",
+    "plannedChange": "In target/train.py, replace the BaggingClassifier(HistGradientBoostingClassifier) step in both pipelines (the fold model and the full model) with sklearn.ensemble.RandomForestClassifier(n_estimators=500, max_depth=3, max_features=\"sqrt\", random_state=seed + fold for fold models and seed for the full model). Leave all other RandomForestClassifier arguments at their defaults. Keep SimpleImputer(strategy=\"median\") as the first pipeline step. Import RandomForestClassifier, remove the unused BaggingClassifier and HistGradientBoostingClassifier imports, and set the modelFamily value in the metrics payload to \"RandomForestClassifier\". Keep the features, seeds and split unchanged, and do not use PROGRESS or PROGRESSDAY as predictors. target/explain.py needs no edit: it is expected to record no learning curve because the forest has no staged predictions, while permutation importance still works.",
+    "targetFiles": [
+      "target/train.py"
+    ],
+    "fingerprint": "9d0cdc0bd0184e602ddda9726018b06ae6796edece9c460c2bc66fe90733c166",
+    "basedOnRuns": [
+      "run-001",
+      "run-004",
+      "run-006",
+      "run-007",
+      "run-011",
+      "run-012"
+    ]
+  },
+  "branch": "exp/night-kaggle-20261222-b/run-015",
+  "commitSha": "cdd5e19f4c3386c05e3d9be2583f3f79bf260409",
+  "changedFiles": [],
+  "runnerHandle": {
+    "runner": "kaggle",
+    "runId": "run-015",
+    "submittedAt": "2026-12-22T23:16:47.766Z",
+    "artifactDir": "runs/night-kaggle-20261222-b/artifacts/run-015",
+    "kernelRef": "mohitbareja16/epochshift-runner-run-015-a0-a478eeab"
+  },
+  "metrics": {
+    "schemaVersion": 1,
+    "runId": "run-015",
+    "splitHash": "f073664cf7e2a5d7c5b4cb28c5bc4beba4a23483bccaaea26d92bab8b7a71bb5",
+    "seed": 42,
+    "metricName": "harrell_c_index",
+    "cvScore": 0.6196914379931693,
+    "trainScore": 0.7049699682016253,
+    "foldScores": [
+      0.626099537037037,
+      0.5909675255715164,
+      0.6644395394619101,
+      0.6021935405683815,
+      0.6320441988950276
+    ],
+    "durationSeconds": 56.78315611800008,
+    "modelFamily": "RandomForestClassifier",
+    "featureCount": 327,
+    "scoredBy": "target/score.py"
+  },
+  "baselineScore": 0.6054292780591214,
+  "previousBestScore": 0.6209091979743258,
+  "deltaFromBest": -0.0012177599811564743,
+  "overfitGap": 0.085278530208456,
+  "verifierErrors": [
+    "V6 improvement -0.0012177599811564743 is below minDelta 0.002"
+  ],
+  "sonarGate": null,
+  "draftPrUrl": null,
+  "startedAt": "2026-12-22T23:15:55.450Z",
+  "finishedAt": "2026-12-22T23:18:35.913Z",
+  "durationSeconds": 56.78315611800008,
+  "honestNote": "V6 improvement -0.0012177599811564743 is below minDelta 0.002",
+  "baseRunId": "run-011"
+}

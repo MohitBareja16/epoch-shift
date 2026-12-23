@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "shiftId": "night-kaggle-20261222-b",
+  "runId": "run-003",
+  "attempt": 0,
+  "outcome": "DISCARDED_NO_GAIN",
+  "hypothesis": {
+    "id": "prior-history-earliest-day",
+    "title": "Add the earliest day from each prior-treatment history",
+    "category": "feature_engineering",
+    "rationale": "run-001 was accepted (+0.0077) and is the base. In it, PriorSUR_SURGERYDAY (0.0224) and PriorMED_PTMEDSTARTDAY (0.0106) are the second and third most important features, and PriorRAD_RADIOENDDAY also appears in the top features. All three are currently per-patient means, which can blur how long ago treatment began when a patient has several records. The earliest recorded day may capture disease-history length and improve ranking. run-002 showed that tighter leaf constraints lowered the score, so this turns from regularization to feature engineering.",
+    "expectedDirection": "increase",
+    "plannedChange": "In target/train.py, inside load_dataset, for the PriorMED, PriorRAD and PriorSUR tables only, also compute the per-USUBJID minimum of each numeric column whose name ends with DAY. Name each new column <table>_<column>_min and left-merge it on USUBJID with validate=\"one_to_one\". Keep all existing mean aggregates, both HistGradientBoostingClassifier constructions (max_iter=25, max_leaf_nodes=7, learning_rate=0.08), the seeds, the median imputation and the split unchanged. Do not use PROGRESS or PROGRESSDAY as predictors.",
+    "targetFiles": [
+      "target/train.py"
+    ],
+    "fingerprint": "41baa614fa34e3c1a54a86a566f314f05e7560468856763d05c27f242e7a0dd9",
+    "basedOnRuns": [
+      "run-001",
+      "run-002"
+    ]
+  },
+  "branch": "exp/night-kaggle-20261222-b/run-003",
+  "commitSha": "4ac5369ffb289298d207c9d527450903fe2e8fb7",
+  "changedFiles": [],
+  "runnerHandle": {
+    "runner": "kaggle",
+    "runId": "run-003",
+    "submittedAt": "2026-12-22T18:42:40.572Z",
+    "artifactDir": "runs/night-kaggle-20261222-b/artifacts/run-003",
+    "kernelRef": "mohitbareja16/epochshift-runner-run-003-a0-a478eeab"
+  },
+  "metrics": {
+    "schemaVersion": 1,
+    "runId": "run-003",
+    "splitHash": "f073664cf7e2a5d7c5b4cb28c5bc4beba4a23483bccaaea26d92bab8b7a71bb5",
+    "seed": 42,
+    "metricName": "harrell_c_index",
+    "cvScore": 0.6115463431869038,
+    "trainScore": 0.7212236485690732,
+    "foldScores": [
+      0.6005208333333333,
+      0.5740875300430384,
+      0.6622919525144664,
+      0.5899230442949767,
+      0.6502455494168201
+    ],
+    "durationSeconds": 12.805448310000003,
+    "modelFamily": "HistGradientBoostingClassifier",
+    "featureCount": 332,
+    "scoredBy": "target/score.py"
+  },
+  "baselineScore": 0.6054292780591214,
+  "previousBestScore": 0.613079731480391,
+  "deltaFromBest": -0.0015333882934871479,
+  "overfitGap": 0.10967730538216935,
+  "verifierErrors": [
+    "V6 improvement -0.0015333882934871479 is below minDelta 0.002"
+  ],
+  "sonarGate": null,
+  "draftPrUrl": null,
+  "startedAt": "2026-12-22T18:41:47.387Z",
+  "finishedAt": "2026-12-22T18:43:57.427Z",
+  "durationSeconds": 12.805448310000003,
+  "honestNote": "V6 improvement -0.0015333882934871479 is below minDelta 0.002",
+  "baseRunId": "run-001"
+}

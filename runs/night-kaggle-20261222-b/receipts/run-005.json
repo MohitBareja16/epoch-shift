@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "shiftId": "night-kaggle-20261222-b",
+  "runId": "run-005",
+  "attempt": 0,
+  "outcome": "DISCARDED_NO_GAIN",
+  "hypothesis": {
+    "id": "run-005-max-iter-40-with-3-leaves",
+    "title": "Raise boosting iterations from 25 to 40 with 3-leaf trees",
+    "category": "hyperparameter",
+    "rationale": "run-004 cut max_leaf_nodes to 3, raised CV to 0.6180 (4 of 5 folds higher) and lowered the overfit gap from 0.105 to 0.054. Its learning curve shows validation loss lowest at iteration 25, the last one trained. The smaller trees add less per iteration, so the model may now stop too early. run-001 showed that 60 iterations was worse than 25, but that test used 7-leaf trees, so a moderate increase to 40 with 3 leaves is a different setting. The risk is that the overfit gap widens without a CV gain of at least 0.002.",
+    "expectedDirection": "increase",
+    "plannedChange": "In target/train.py, change max_iter from 25 to 40 in both HistGradientBoostingClassifier constructions (the fold model and the full model). Keep max_leaf_nodes=3, learning_rate=0.08, the default min_samples_leaf, the seeds, the features, the imputation and the split unchanged.",
+    "targetFiles": [
+      "target/train.py"
+    ],
+    "fingerprint": "f3826cf3e2f12a3d31587e733ebd913bd4467e0e6ba33c7f43c9e73f5b5eb27e",
+    "basedOnRuns": [
+      "run-004",
+      "run-001"
+    ]
+  },
+  "branch": "exp/night-kaggle-20261222-b/run-005",
+  "commitSha": "1accfc8a3f1f5a71a532c705b53cc4dfc8a1cad8",
+  "changedFiles": [],
+  "runnerHandle": {
+    "runner": "kaggle",
+    "runId": "run-005",
+    "submittedAt": "2026-12-22T19:27:57.496Z",
+    "artifactDir": "runs/night-kaggle-20261222-b/artifacts/run-005",
+    "kernelRef": "mohitbareja16/epochshift-runner-run-005-a0-a478eeab"
+  },
+  "metrics": {
+    "schemaVersion": 1,
+    "runId": "run-005",
+    "splitHash": "f073664cf7e2a5d7c5b4cb28c5bc4beba4a23483bccaaea26d92bab8b7a71bb5",
+    "seed": 42,
+    "metricName": "harrell_c_index",
+    "cvScore": 0.6185007655164292,
+    "trainScore": 0.6869155576492757,
+    "foldScores": [
+      0.6200520833333333,
+      0.5731093846067855,
+      0.651822466145678,
+      0.5979518875355996,
+      0.6669122160834868
+    ],
+    "durationSeconds": 13.964276255000016,
+    "modelFamily": "HistGradientBoostingClassifier",
+    "featureCount": 327,
+    "scoredBy": "target/score.py"
+  },
+  "baselineScore": 0.6054292780591214,
+  "previousBestScore": 0.6179743257566835,
+  "deltaFromBest": 0.0005264397597456449,
+  "overfitGap": 0.06841479213284651,
+  "verifierErrors": [
+    "V6 improvement 0.0005264397597456449 is below minDelta 0.002"
+  ],
+  "sonarGate": null,
+  "draftPrUrl": null,
+  "startedAt": "2026-12-22T19:27:16.751Z",
+  "finishedAt": "2026-12-22T19:29:15.581Z",
+  "durationSeconds": 13.964276255000016,
+  "honestNote": "V6 improvement 0.0005264397597456449 is below minDelta 0.002",
+  "baseRunId": "run-004"
+}

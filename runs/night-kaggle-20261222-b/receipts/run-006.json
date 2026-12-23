@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "shiftId": "night-kaggle-20261222-b",
+  "runId": "run-006",
+  "attempt": 0,
+  "outcome": "DISCARDED_NO_GAIN",
+  "hypothesis": {
+    "id": "ensemble-hgb-l2-logistic-soft-vote",
+    "title": "Average the 3-leaf boosting model with a strongly regularized logistic regression",
+    "category": "ensembling",
+    "rationale": "run-004 showed that a simpler model helps: cutting to 3 leaves raised CV by 0.0049 in 4 of 5 folds and lowered the overfit gap to 0.054. run-005 showed that more boosting adds almost nothing (+0.0005), and run-002 and run-003 lowered the score, so neither direction is extended. Ensembling has not been tried. A heavily L2-penalized linear model should make errors that differ from those of shallow trees, so an equal-weight average may improve the risk ranking in most folds without adding much overfit. This is a hypothesis that the cross-validation run needs to test.",
+    "expectedDirection": "increase",
+    "plannedChange": "In target/train.py, replace the HistGradientBoostingClassifier step in both pipelines (the fold model and the full model) with sklearn.ensemble.VotingClassifier(voting=\"soft\") using equal default weights over two estimators. The first, \"hgb\", is the existing HistGradientBoostingClassifier with unchanged arguments (max_iter=25, max_leaf_nodes=3, learning_rate=0.08, random_state=seed + fold for fold models and seed for the full model). The second, \"logreg\", is make_pipeline(StandardScaler(), LogisticRegression(penalty=\"l2\", C=0.01, max_iter=5000)). Keep SimpleImputer(strategy=\"median\") as the first step of the outer pipeline, so imputation and scaling are fitted on training rows only. Import VotingClassifier, LogisticRegression and StandardScaler. Keep the features, seeds and split unchanged, and do not use PROGRESS or PROGRESSDAY as predictors. The existing training notes in target/explain.py will record no learning curve for this model because VotingClassifier has no staged predictions; permutation importance still works, so target/explain.py needs no edit.",
+    "targetFiles": [
+      "target/train.py"
+    ],
+    "fingerprint": "a28c4d8745d1f3392c85afce368741921ba5252d2527250165a71ce6485f3162",
+    "basedOnRuns": [
+      "run-004",
+      "run-005",
+      "run-002",
+      "run-003"
+    ]
+  },
+  "branch": "exp/night-kaggle-20261222-b/run-006",
+  "commitSha": "6bdd12dff7d02c15391c671cb0d4a90cd9972244",
+  "changedFiles": [],
+  "runnerHandle": {
+    "runner": "kaggle",
+    "runId": "run-006",
+    "submittedAt": "2026-12-22T19:50:33.815Z",
+    "artifactDir": "runs/night-kaggle-20261222-b/artifacts/run-006",
+    "kernelRef": "mohitbareja16/epochshift-runner-run-006-a0-a478eeab"
+  },
+  "metrics": {
+    "schemaVersion": 1,
+    "runId": "run-006",
+    "splitHash": "f073664cf7e2a5d7c5b4cb28c5bc4beba4a23483bccaaea26d92bab8b7a71bb5",
+    "seed": 42,
+    "metricName": "harrell_c_index",
+    "cvScore": 0.595034742668708,
+    "trainScore": 0.7060770227299493,
+    "foldScores": [
+      0.6135416666666667,
+      0.5807948130344867,
+      0.5957167571437093,
+      0.5911046476398231,
+      0.5993861264579496
+    ],
+    "durationSeconds": 12.410998941999992,
+    "modelFamily": "VotingClassifier",
+    "featureCount": 327,
+    "scoredBy": "target/score.py"
+  },
+  "baselineScore": 0.6054292780591214,
+  "previousBestScore": 0.6179743257566835,
+  "deltaFromBest": -0.0229395830879755,
+  "overfitGap": 0.11104228006124128,
+  "verifierErrors": [
+    "V6 improvement -0.0229395830879755 is below minDelta 0.002"
+  ],
+  "sonarGate": null,
+  "draftPrUrl": null,
+  "startedAt": "2026-12-22T19:49:33.908Z",
+  "finishedAt": "2026-12-22T19:51:49.874Z",
+  "durationSeconds": 12.410998941999992,
+  "honestNote": "V6 improvement -0.0229395830879755 is below minDelta 0.002",
+  "baseRunId": "run-004"
+}

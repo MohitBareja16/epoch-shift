@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "shiftId": "night-kaggle-20261222-b",
+  "runId": "run-011",
+  "attempt": 0,
+  "outcome": "READY_FOR_REVIEW",
+  "hypothesis": {
+    "id": "exp-011-subsample-bagged-3leaf-hgb",
+    "title": "Average 25 copies of the 3-leaf boosting model, each fitted on 80% of the training rows",
+    "category": "ensembling",
+    "rationale": "Variance reduction has paid off most: run-001 (+0.0077) and run-004 (+0.0049, 4 of 5 folds, overfit gap down from 0.105 to 0.054) were both accepted. Limiting capacity further has stopped helping, since run-009 (2 leaves) lowered CV by 0.0038 despite a smaller gap. Run-007 (feature sampling inside one model) gave only +0.0003. Row-subsample averaging keeps the accepted 3-leaf, 25-iteration learner intact while reducing how much its predictions depend on particular training rows. It is not a repeat of run-006, which blended in a different model family (logistic regression) and lost 0.0229. The expected gain is modest and may not clear the 0.002 minimum.",
+    "expectedDirection": "increase",
+    "plannedChange": "In target/train.py, wrap the HistGradientBoostingClassifier in both pipelines (the fold model and the full model) in sklearn.ensemble.BaggingClassifier(estimator=<the existing HistGradientBoostingClassifier>, n_estimators=25, max_samples=0.8, bootstrap=False, max_features=1.0, random_state=<the same value the inner model uses: seed + fold for fold models, seed for the full model>). Import BaggingClassifier. Keep the inner arguments unchanged (max_iter=25, max_leaf_nodes=3, learning_rate=0.08, default min_samples_leaf, existing random_state). Keep SimpleImputer(strategy=\"median\") as the first step of the outer pipeline, and keep the features, seeds and split unchanged. Do not use PROGRESS or PROGRESSDAY as predictors. As in run-006, target/explain.py is expected to record no learning curve because the ensemble has no staged predictions, while permutation importance still works, so it needs no edit. The estimator argument requires scikit-learn 1.2 or later; if the installed version is older, report the run as blocked instead of substituting another change.",
+    "targetFiles": [
+      "target/train.py"
+    ],
+    "fingerprint": "cfad44a402258d246bebde541484bc888a738a118204a0d7a83108b6939406fa",
+    "basedOnRuns": [
+      "run-001",
+      "run-004",
+      "run-006",
+      "run-007",
+      "run-009"
+    ]
+  },
+  "branch": "exp/night-kaggle-20261222-b/run-011",
+  "commitSha": "7d5faa5f2389f1d8bd03b5b05ffb206645c22f2e",
+  "changedFiles": [
+    "target/train.py"
+  ],
+  "runnerHandle": {
+    "runner": "kaggle",
+    "runId": "run-011",
+    "submittedAt": "2026-12-22T21:42:14.257Z",
+    "artifactDir": "runs/night-kaggle-20261222-b/artifacts/run-011",
+    "kernelRef": "mohitbareja16/epochshift-runner-run-011-a0-a478eeab"
+  },
+  "metrics": {
+    "schemaVersion": 1,
+    "runId": "run-011",
+    "splitHash": "f073664cf7e2a5d7c5b4cb28c5bc4beba4a23483bccaaea26d92bab8b7a71bb5",
+    "seed": 42,
+    "metricName": "harrell_c_index",
+    "cvScore": 0.6209091979743258,
+    "trainScore": 0.6824119656106465,
+    "foldScores": [
+      0.6295717592592592,
+      0.5856016991783578,
+      0.6518522937421702,
+      0.5958310610192086,
+      0.6594843462246777
+    ],
+    "durationSeconds": 64.79295139200008,
+    "modelFamily": "HistGradientBoostingClassifier",
+    "featureCount": 327,
+    "scoredBy": "target/score.py"
+  },
+  "baselineScore": 0.6054292780591214,
+  "previousBestScore": 0.6179743257566835,
+  "deltaFromBest": 0.002934872217642215,
+  "overfitGap": 0.06150276763632079,
+  "verifierErrors": [],
+  "sonarGate": {
+    "status": "OK",
+    "commitSha": "7d5faa5f2389f1d8bd03b5b05ffb206645c22f2e",
+    "failedConditions": [],
+    "checkedAt": "2026-12-22T21:44:44.013Z",
+    "dashboardUrl": "https://sonarcloud.io/dashboard?id=MohitBareja16_epoch-shift&pullRequest=6"
+  },
+  "draftPrUrl": "https://github.com/MohitBareja16/epoch-shift/pull/6",
+  "startedAt": "2026-12-22T21:41:16.007Z",
+  "finishedAt": "2026-12-22T21:44:44.042Z",
+  "durationSeconds": 64.79295139200008,
+  "honestNote": "Metrics passed deterministic verification and SonarQube quality gate.",
+  "baseRunId": "run-004"
+}

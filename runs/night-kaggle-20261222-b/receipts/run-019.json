@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "shiftId": "night-kaggle-20261222-b",
+  "runId": "run-019",
+  "attempt": 0,
+  "outcome": "DISCARDED_NO_GAIN",
+  "hypothesis": {
+    "id": "run-019-deviance-residual-target",
+    "title": "Fit the bagged 3-leaf regressors to deviance residuals instead of martingale residuals",
+    "category": "preprocessing",
+    "rationale": "run-017 gained +0.0029 by replacing the binary PROGRESS label with Nelson-Aalen martingale residuals, so the survival-aware target is worth extending. Martingale residuals are strongly skewed: events are bounded above by 1, while long-followed non-events and very late events can be far below zero. Squared-error loss can give that long negative tail too much weight. The deviance residual is the standard transform of the same quantity that makes it more symmetric, using the same data and the same hazard estimate. run-018 (blending with the classifier, +0.0011), run-016 (L2 shrinkage, +0.0010) and run-012 (subsample size, +0.0008) were all too small to keep, which suggests the training target is a more promising lever than further averaging or regularisation. The gain is not certain, since run-017 itself raised only 2 of 5 folds.",
+    "expectedDirection": "increase",
+    "plannedChange": "In target/train.py, change only the regression target. Add one small helper that takes the events and times of the rows being fitted, calls the existing martingale_residuals to get M, and returns the deviance residual sign(M) * sqrt(max(-2 * (M + events * log(events - M)), 0)). Evaluate the log term only for rows with events == 1, where events - M is the cumulative hazard and is positive; use 0 for the term when events == 0, so that log(0) is never computed. Use this helper in place of martingale_residuals in both fits: training-fold rows only for each fold model, and all rows for the full model. Do not clip or rescale the predictions. Keep martingale_residuals itself, both BaggingRegressor constructions (n_estimators=25, max_samples=0.8, bootstrap=False, max_features=1.0), the inner HistGradientBoostingRegressor arguments (max_iter=25, max_leaf_nodes=3, learning_rate=0.08, default loss and min_samples_leaf), all random_state values, the features, the median imputation, the split, modelFamily and harrell_c_index unchanged. Use PROGRESS and PROGRESSDAY only to build the training target, never as predictors.",
+    "targetFiles": [
+      "target/train.py"
+    ],
+    "fingerprint": "90e65e8788430a5255cf9c1296368a6cc3abb003fc9bf240eab2fc0df2103e05",
+    "basedOnRuns": [
+      "run-017",
+      "run-018",
+      "run-016",
+      "run-012"
+    ]
+  },
+  "branch": "exp/night-kaggle-20261222-b/run-019",
+  "commitSha": "b04e89d611966bca35798eec5a21c577d38cc54e",
+  "changedFiles": [],
+  "runnerHandle": {
+    "runner": "kaggle",
+    "runId": "run-019",
+    "submittedAt": "2026-12-23T00:49:17.704Z",
+    "artifactDir": "runs/night-kaggle-20261222-b/artifacts/run-019",
+    "kernelRef": "mohitbareja16/epochshift-runner-run-019-a0-a478eeab"
+  },
+  "metrics": {
+    "schemaVersion": 1,
+    "runId": "run-019",
+    "splitHash": "f073664cf7e2a5d7c5b4cb28c5bc4beba4a23483bccaaea26d92bab8b7a71bb5",
+    "seed": 42,
+    "metricName": "harrell_c_index",
+    "cvScore": 0.6212342480273231,
+    "trainScore": 0.6818501943234012,
+    "foldScores": [
+      0.6499421296296296,
+      0.5779442177631211,
+      0.6450516017419317,
+      0.6127370781070108,
+      0.6459177409453652
+    ],
+    "durationSeconds": 31.59744841600002,
+    "modelFamily": "HistGradientBoostingRegressor",
+    "featureCount": 327,
+    "scoredBy": "target/score.py"
+  },
+  "baselineScore": 0.6054292780591214,
+  "previousBestScore": 0.6238205158403015,
+  "deltaFromBest": -0.0025862678129784378,
+  "overfitGap": 0.06061594629607814,
+  "verifierErrors": [
+    "V6 improvement -0.0025862678129784378 is below minDelta 0.002"
+  ],
+  "sonarGate": null,
+  "draftPrUrl": null,
+  "startedAt": "2026-12-23T00:48:30.825Z",
+  "finishedAt": "2026-12-23T00:50:31.624Z",
+  "durationSeconds": 31.59744841600002,
+  "honestNote": "V6 improvement -0.0025862678129784378 is below minDelta 0.002",
+  "baseRunId": "run-017"
+}

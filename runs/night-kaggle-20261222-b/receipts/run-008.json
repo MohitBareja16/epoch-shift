@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "shiftId": "night-kaggle-20261222-b",
+  "runId": "run-008",
+  "attempt": 0,
+  "outcome": "DISCARDED_NO_GAIN",
+  "hypothesis": {
+    "id": "exp-censoring-weights",
+    "title": "Down-weight non-progressors with short follow-up (censoring-aware sample weights)",
+    "category": "preprocessing",
+    "rationale": "run-004 (3-leaf trees) was the last accepted gain, taking CV to 0.6180 with the overfit gap down to 0.054. After it, more iterations (run-005, +0.0005) and feature sampling (run-007, +0.0003) barely moved the score, so further capacity and regularization changes look close to exhausted. The classifier still treats every PROGRESS=0 row as a confirmed non-progressor, including subjects censored very early whose outcome is largely unknown. The metric, Harrell's C, accounts for censoring but the training labels do not. Giving those uncertain negatives less weight targets this mismatch, which no run has tried. PROGRESS and PROGRESSDAY are used only to weight training rows, never as predictors. The gain is a hypothesis and has not been measured.",
+    "expectedDirection": "increase",
+    "plannedChange": "In target/train.py, pass sample weights when fitting both pipelines (the fold model and the full model) with histgradientboostingclassifier__sample_weight. Rows with PROGRESS == 1 get weight 1.0. Rows with PROGRESS == 0 get weight clip(PROGRESSDAY / horizon, 0.0, 1.0), where horizon is the median PROGRESSDAY of the PROGRESS == 1 rows among the rows being fitted: the training-fold rows only for each fold model, and all rows for the full model. Put the weight calculation in one small helper used by both fits, and raise ValueError if horizon is not finite and positive. Do not weight validation rows or change how harrell_c_index is computed. Keep max_iter=25, max_leaf_nodes=3, learning_rate=0.08, the default min_samples_leaf, the random_state values, the features, the imputation and the split unchanged. Do not use PROGRESS or PROGRESSDAY as predictors.",
+    "targetFiles": [
+      "target/train.py"
+    ],
+    "fingerprint": "6965dd5ce75147b1eb0539667d10e7b500378c42b1fdfe330108cc984a8bcf75",
+    "basedOnRuns": [
+      "run-004",
+      "run-005",
+      "run-007"
+    ]
+  },
+  "branch": "exp/night-kaggle-20261222-b/run-008",
+  "commitSha": "7adfee648a692abcb5af3eef84e6fb0095885ebc",
+  "changedFiles": [],
+  "runnerHandle": {
+    "runner": "kaggle",
+    "runId": "run-008",
+    "submittedAt": "2026-12-22T20:35:17.062Z",
+    "artifactDir": "runs/night-kaggle-20261222-b/artifacts/run-008",
+    "kernelRef": "mohitbareja16/epochshift-runner-run-008-a0-a478eeab"
+  },
+  "metrics": {
+    "schemaVersion": 1,
+    "runId": "run-008",
+    "splitHash": "f073664cf7e2a5d7c5b4cb28c5bc4beba4a23483bccaaea26d92bab8b7a71bb5",
+    "seed": 42,
+    "metricName": "harrell_c_index",
+    "cvScore": 0.616243080909198,
+    "trainScore": 0.6741267224119656,
+    "foldScores": [
+      0.6294270833333333,
+      0.5785869990498016,
+      0.6508978106544174,
+      0.5965582015391141,
+      0.6429711479435236
+    ],
+    "durationSeconds": 11.565883227999961,
+    "modelFamily": "HistGradientBoostingClassifier",
+    "featureCount": 327,
+    "scoredBy": "target/score.py"
+  },
+  "baselineScore": 0.6054292780591214,
+  "previousBestScore": 0.6179743257566835,
+  "deltaFromBest": -0.0017312448474855469,
+  "overfitGap": 0.05788364150276759,
+  "verifierErrors": [
+    "V6 improvement -0.0017312448474855469 is below minDelta 0.002"
+  ],
+  "sonarGate": null,
+  "draftPrUrl": null,
+  "startedAt": "2026-12-22T20:34:29.026Z",
+  "finishedAt": "2026-12-22T20:36:34.039Z",
+  "durationSeconds": 11.565883227999961,
+  "honestNote": "V6 improvement -0.0017312448474855469 is below minDelta 0.002",
+  "baseRunId": "run-004"
+}

@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "shiftId": "night-kaggle-20261222-b",
+  "runId": "run-010",
+  "attempt": 0,
+  "outcome": "DISCARDED_NO_GAIN",
+  "hypothesis": {
+    "id": "prior-treatment-record-counts",
+    "title": "Add per-subject record counts for the prior-treatment tables",
+    "category": "feature_engineering",
+    "rationale": "run-004 (3-leaf trees, CV 0.6180, overfit gap 0.054) is the best model, and its second and third strongest features, PriorSUR_SURGERYDAY and PriorMED_PTMEDSTARTDAY, come from prior-treatment histories. The loader only averages numeric values per subject, so it never says directly how many prior medication, radiotherapy or surgery records a subject has. That number is a plausible measure of treatment burden, which may relate to progression risk; this is untested. run-003 added earliest-day values from the same tables and gave no gain (−0.0015), so this adds a different kind of information, the number of records, rather than another summary of the day columns. The hyperparameter and regularization follow-ups since run-004 (run-005, run-007, run-009) produced no accepted gain, so a small feature change is a reasonable next direction.",
+    "expectedDirection": "increase",
+    "plannedChange": "In target/train.py, inside load_dataset, for the PriorMED, PriorRAD and PriorSUR tables only, compute the number of rows per USUBJID, name the column <table>_record_count, and left-merge it onto frame on USUBJID with validate=\"one_to_one\". After the merge, fill missing counts with 0, because a subject with no rows in a table that exists has zero records. If a table file or its USUBJID column is absent, add no count column for it. Compute the count before the existing check that skips tables with no numeric columns. Keep all existing mean aggregates, both HistGradientBoostingClassifier constructions (max_iter=25, max_leaf_nodes=3, learning_rate=0.08), the random_state values, the median imputation and the split unchanged. Do not use PROGRESS or PROGRESSDAY as predictors.",
+    "targetFiles": [
+      "target/train.py"
+    ],
+    "fingerprint": "387de55b37fc4751cb64042f31433708eb3b9f7c2dce0061124ab3f7ccee67a7",
+    "basedOnRuns": [
+      "run-003",
+      "run-004",
+      "run-005",
+      "run-007",
+      "run-009"
+    ]
+  },
+  "branch": "exp/night-kaggle-20261222-b/run-010",
+  "commitSha": "4c2428d384fee668467cf59acae52dff83b7b97b",
+  "changedFiles": [],
+  "runnerHandle": {
+    "runner": "kaggle",
+    "runId": "run-010",
+    "submittedAt": "2026-12-22T21:19:42.868Z",
+    "artifactDir": "runs/night-kaggle-20261222-b/artifacts/run-010",
+    "kernelRef": "mohitbareja16/epochshift-runner-run-010-a0-a478eeab"
+  },
+  "metrics": {
+    "schemaVersion": 1,
+    "runId": "run-010",
+    "splitHash": "f073664cf7e2a5d7c5b4cb28c5bc4beba4a23483bccaaea26d92bab8b7a71bb5",
+    "seed": 42,
+    "metricName": "harrell_c_index",
+    "cvScore": 0.6171463902956071,
+    "trainScore": 0.6717065127782358,
+    "foldScores": [
+      0.6299189814814815,
+      0.5709015706221005,
+      0.6493766032333115,
+      0.5987093255771678,
+      0.6579189686924494
+    ],
+    "durationSeconds": 8.454442943999993,
+    "modelFamily": "HistGradientBoostingClassifier",
+    "featureCount": 330,
+    "scoredBy": "target/score.py"
+  },
+  "baselineScore": 0.6054292780591214,
+  "previousBestScore": 0.6179743257566835,
+  "deltaFromBest": -0.0008279354610764011,
+  "overfitGap": 0.05456012248262865,
+  "verifierErrors": [
+    "V6 improvement -0.0008279354610764011 is below minDelta 0.002"
+  ],
+  "sonarGate": null,
+  "draftPrUrl": null,
+  "startedAt": "2026-12-22T21:18:49.318Z",
+  "finishedAt": "2026-12-22T21:20:56.463Z",
+  "durationSeconds": 8.454442943999993,
+  "honestNote": "V6 improvement -0.0008279354610764011 is below minDelta 0.002",
+  "baseRunId": "run-004"
+}

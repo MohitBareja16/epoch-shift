@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "runId": "run-018",
+  "splitHash": "f073664cf7e2a5d7c5b4cb28c5bc4beba4a23483bccaaea26d92bab8b7a71bb5",
+  "seed": 42,
+  "metricName": "harrell_c_index",
+  "cvScore": 0.624958191025792,
+  "trainScore": 0.6861076433871157,
+  "foldScores": [
+    0.6476851851851851,
+    0.5833659381812084,
+    0.6480343613911591,
+    0.6129794582803126,
+    0.6523634131368938
+  ],
+  "durationSeconds": 57.60994568299998,
+  "modelFamily": "MartingaleRegressorClassifierBlend",
+  "featureCount": 327,
+  "scoredBy": "target/score.py"
+}

@@ -1,0 +1,12 @@
+[{"stream_name":"stdout","time":65.708857763,"data":"Training notes skipped for one fold: This 'Pipeline' has no attribute 'predict_proba'\n"}
+,{"stream_name":"stdout","time":65.7090134,"data":"Training notes skipped for one fold: This 'Pipeline' has no attribute 'predict_proba'\n"}
+,{"stream_name":"stdout","time":65.709021546,"data":"Training notes skipped for one fold: This 'Pipeline' has no attribute 'predict_proba'\n"}
+,{"stream_name":"stdout","time":65.70902608,"data":"Training notes skipped for one fold: This 'Pipeline' has no attribute 'predict_proba'\n"}
+,{"stream_name":"stdout","time":65.709030793,"data":"Training notes skipped for one fold: This 'Pipeline' has no attribute 'predict_proba'\n"}
+,{"stream_name":"stderr","time":70.869291357,"data":"/usr/local/lib/python3.13/dist-packages/mistune.py:435: SyntaxWarning: invalid escape sequence '\\|'\n"}
+,{"stream_name":"stderr","time":70.869352675,"data":"  cells[i][c] = re.sub('\\\\\\\\\\|', '|', cell)\n"}
+,{"stream_name":"stderr","time":71.24693599,"data":"/usr/local/lib/python3.13/dist-packages/nbconvert/filters/filter_links.py:36: SyntaxWarning: invalid escape sequence '\\_'\n"}
+,{"stream_name":"stderr","time":71.246962606,"data":"  text = re.sub(r'_', '\\_', text) # Escape underscores in display text\n"}
+,{"stream_name":"stderr","time":73.757723914,"data":"[NbConvertApp] Converting notebook __script__.ipynb to html\n"}
+,{"stream_name":"stderr","time":75.024686426,"data":"[NbConvertApp] Writing 322872 bytes to __results__.html\n"}
+]
